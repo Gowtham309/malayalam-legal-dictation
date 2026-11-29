@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PYTHONUTF8=1
+export PYTHONIOENCODING=utf-8
+
+uv run ruff check src tests
+uv run ruff format --check src tests
+uv run mypy --strict src

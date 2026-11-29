@@ -8,16 +8,16 @@
 | Repo | Gowtham309/malayalam-legal-dictation (public) |
 | Local folder | D:/MALAYALAM LEGAL DICTATION STUDIO/malayalam-legal-dictation (worktrees in D:/MALAYALAM LEGAL DICTATION STUDIO/malayalam-legal-dictation-wt/; start sessions in D:/MALAYALAM LEGAL DICTATION STUDIO) |
 | Status | Active |
-| Stage | 1 Spec |
-| Design | TBD (decided at spec card) |
+| Stage | 7 Build |
+| Design | separate system design (external services signal counted) |
 | Plugin | dev-team-setup 1.2.0 |
 | Runners | off |
 | Owner mode | developer |
-| Size | TBD |
-| Milestone | Planning |
-| Next step | plan · planner · spec interview round 1 |
+| Size | medium · signals: AI/ML, external services · 5 stories |
+| Milestone | M1 · Offline End-to-End Live Dictation, Word Safety & Local Data Foundation (0/8 tasks) |
+| Next step | T-01 · backend-coder, frontend-coder · implement |
 | Started | 2026-11-29 17:43 +05:30 · Budget 0 |
-| Last updated | 2026-11-29 17:43 +05:30 |
+| Last updated | 2026-11-29 22:34 +05:30 |
 
 ## Config
 - Owner: Gowtham
@@ -29,6 +29,12 @@
 ## Team
 | Agent | Model | Why on this project |
 |---|---|---|
+| frontend-coder | Flash (Sonnet) | Builds M1 Studio UI, non-pausing toolbar, font/preset pickers, and glossary/backup dialogs |
+| backend-coder | Flash (Sonnet) | Builds M2–M7: audio/VAD, speech router, legal normalizer/glossary, Word COM/focus bridge, atomic JSON store |
+| tester | Flash (Sonnet) | Writes and runs unit, integration, zero-disk-trace, and soak tests |
+| reviewer | Pro (Opus) | Read-only review for security, zero-disk privacy, focus safety, and conventions |
+| debugger | Pro (Opus) | Fixes test or check failures on task branches |
+| docs | Flash-Lite (Haiku) | Writes README, user guide, and architecture notes |
 
 ## Open work
 - Tasks in progress live on `wip/*` branches (see `taskgit.sh list`); their step states are in each branch's TASK_PROGRESS.md.

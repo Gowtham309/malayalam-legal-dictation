@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dictation Studio — Lo-Fi Wireframe</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #f0f0f0;
+      color: #111111;
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    .studio-shell {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 10px;
+    }
+
+    .wire-note {
+      border: 1px dashed #666666;
+      background: #ffffff;
+      padding: 6px 10px;
+      margin-bottom: 10px;
+      font-size: 12px;
+      color: #333333;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .panel {
+      background: #ffffff;
+      border: 1px solid #444444;
+      padding: 12px;
+      margin-bottom: 10px;
+      min-width: 0;
+    }
+
+    .panel-dashed {
+      background: #f7f7f7;
+      border: 1px dashed #444444;
+      padding: 12px;
+      min-width: 0;
+    }
+
+    .panel-title {
+      margin: 0 0 8px 0;
+      padding-bottom: 5px;
+      border-bottom: 1px solid #cccccc;
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: #111111;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .muted {
+      color: #555555;
+      font-size: 12px;
+      font-weight: 400;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+
+    /* Top Header & Word Status */
+    .top-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .brand-row {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .app-title-block h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      color: #000000;
+    }
+
+    .app-subtitle {
+      margin: 2px 0 0 0;
+      font-size: 12px;
+      color: #444444;
+    }
+
+    .mode-toggle-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      align-items: flex-start;
+    }
+
+    .segmented {
+      display: inline-flex;
+      flex-wrap: wrap;
+      border: 1px solid #222222;
+      background: #ffffff;
+    }
+
+    .segmented-btn {
+      border: 0;
+      border-right: 1px solid #222222;
+      background: #ffffff;
+      color: #222222;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .segmented-btn:last-child {
+      border-right: 0;
+    }
+
+    .segmented-btn.is-active {
+      background: #222222;
+      color: #ffffff;
+    }
+
+    .word-status-bar {
+      border: 1px solid #333333;
+      background: #e6e6e6;
+      padding: 8px 10px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .status-badge {
+      display: inline-block;
+      border: 1px solid #111111;
+      background: #222222;
+      color: #ffffff;
+      padding: 2px 7px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .status-badge-outline {
+      display: inline-block;
+      border: 1px solid #444444;
+      background: #ffffff;
+      color: #111111;
+      padding: 2px 7px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    /* Main Workspace Grid */
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    .col-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .col-stack > .panel {
+      margin-bottom: 0;
+    }
+
+    /* Buttons & Inputs */
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .btn {
+      border: 1px solid #333333;
+      background: #ffffff;
+      color: #111111;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      line-height: 1.2;
+    }
+
+    .btn-primary {
+      background: #222222;
+      color: #ffffff;
+      border-color: #000000;
+    }
+
+    .btn-secondary {
+      background: #e6e6e6;
+      color: #111111;
+    }
+
+    .btn-small {
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .btn-sub {
+      display: block;
+      font-size: 10px;
+      font-weight: 400;
+      color: #555555;
+      margin-top: 2px;
+    }
+
+    .btn-primary .btn-sub {
+      color: #d9d9d9;
+    }
+
+    label.field-label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      color: #333333;
+      margin-bottom: 3px;
+      text-transform: uppercase;
+    }
+
+    select, input[type="text"] {
+      width: 100%;
+      min-width: 0;
+      border: 1px solid #444444;
+      background: #ffffff;
+      color: #111111;
+      padding: 6px 8px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+
+    /* Mic & Audio Level */
+    .mic-controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .audio-meter-box {
+      border: 1px solid #999999;
+      background: #f7f7f7;
+      padding: 8px;
+      margin-bottom: 10px;
+    }
+
+    .audio-meter-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12px;
+      margin-bottom: 6px;
+    }
+
+    .meter-bars {
+      display: flex;
+      gap: 3px;
+      align-items: center;
+      width: 100%;
+    }
+
+    .meter-bar {
+      flex: 1;
+      height: 12px;
+      border: 1px solid #555555;
+      background: #ffffff;
+    }
+
+    .meter-bar.filled {
+      background: #333333;
+    }
+
+    .meter-bar.filled-mid {
+      background: #777777;
+    }
+
+    /* Ephemeral RAM-only Target / Undo Reference Box */
+    .ram-phrase-box {
+      border: 1px solid #666666;
+      background: #f7f7f7;
+      padding: 9px;
+      margin-top: 8px;
+    }
+
+    .ram-phrase-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #333333;
+      margin-bottom: 5px;
+    }
+
+    .phrase-sample {
+      margin: 0;
+      padding: 7px 8px;
+      background: #ffffff;
+      border: 1px solid #bbbbbb;
+      font-size: 13px;
+      color: #111111;
+      overflow-wrap: break-word;
+      word-break: normal;
+    }
+
+    .phrase-meta {
+      margin: 5px 0 0 0;
+      font-size: 11px;
+      color: #444444;
+    }
+
+    /* Toolbar & Undo */
+    .toolbar-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .toolbar-grid .btn {
+      text-align: center;
+      min-width: 72px;
+      flex: 1 1 auto;
+    }
+
+    .undo-strip {
+      border-top: 1px solid #cccccc;
+      padding-top: 9px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Form Grids */
+    .form-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .form-grid-3 {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .style-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: flex-end;
+    }
+
+    .style-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    /* Preset Summary */
+    .preset-summary {
+      border: 1px solid #999999;
+      background: #f7f7f7;
+      padding: 8px;
+      margin-top: 8px;
+      font-size: 12px;
+    }
+
+    .preset-summary p {
+      margin: 2px 0;
+    }
+
+    /* Glossary List */
+    .glossary-add-row {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .glossary-list {
+      border: 1px solid #888888;
+      background: #ffffff;
+      margin-bottom: 10px;
+    }
+
+    .glossary-item {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      border-bottom: 1px solid #dddddd;
+    }
+
+    .glossary-item:last-child {
+      border-bottom: 0;
+    }
+
+    .glossary-term {
+      font-weight: 700;
+      color: #000000;
+      margin-right: 6px;
+    }
+
+    .backup-box {
+      border-top: 1px solid #cccccc;
+      padding-top: 9px;
+    }
+
+    /* Wireframe State Previews */
+    .states-section {
+      margin-top: 10px;
+    }
+
+    .states-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    .alert-box {
+      border: 2px solid #222222;
+      background: #e6e6e6;
+      padding: 9px;
+      margin: 6px 0;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .dialog-wireframe {
+      border: 2px solid #111111;
+      background: #ffffff;
+      padding: 10px;
+      margin-top: 6px;
+    }
+
+    .dialog-wireframe-title {
+      font-weight: 700;
+      border-bottom: 1px solid #cccccc;
+      padding-bottom: 4px;
+      margin-bottom: 6px;
+    }
+
+    /* Responsive Breakpoints: 390px mobile-first -> >=560px small grids -> >=900px desktop (1280px) */
+    @media (min-width: 560px) {
+      .form-grid-2 {
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .form-grid-3 {
+        grid-template-columns: 1fr 1fr 100px;
+      }
+
+      .glossary-add-row {
+        grid-template-columns: 1fr 1fr auto;
+        align-items: end;
+      }
+    }
+
+    @media (min-width: 900px) {
+      .studio-shell {
+        padding: 16px 20px;
+      }
+
+      .brand-row {
+        flex-direction: row;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      .mode-toggle-group {
+        align-items: flex-end;
+      }
+
+      .workspace-grid {
+        grid-template-columns: 1.15fr 0.85fr;
+        align-items: start;
+      }
+
+      .states-grid {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="studio-shell">
+    <div class="wire-note">
+      <span><strong>LO-FI WIREFRAME — DICTATION STUDIO</strong> (Compact Windows 10/11 Control Window)</span>
+      <span>Solid border = active studio panel · Dashed border = conditional dialog / pause state preview</span>
+    </div>
+
+    <!-- TOP WINDOW HEADER, MODE TOGGLE & WORD FOCUS STATUS -->
+    <header class="panel top-bar">
+      <div class="brand-row">
+        <div class="app-title-block">
+          <h1>Dictation Studio</h1>
+          <p class="app-subtitle">Malayalam + English Legal Dictation · Balanced ~2–3s/phrase · CPU-only · Zero Disk Transcripts</p>
+        </div>
+        <div class="mode-toggle-group">
+          <div class="segmented" role="group" aria-label="Speech recognition mode">
+            <button type="button" class="segmented-btn is-active">Offline (Default)</button>
+            <button type="button" class="segmented-btn">Internet Mode (Free / No-Account)*</button>
+          </div>
+          <span class="muted">0 network calls · ₹0 cost · No account · *Shown only if reliable free no-account option works</span>
+        </div>
+      </div>
+
+      <div class="word-status-bar">
+        <div>
+          <span class="status-badge">MS Word: Focused &amp; Ready</span>
+          <span>Target: Open Desktop Microsoft Word cursor (direct phrase-by-phrase typing)</span>
+        </div>
+        <span class="status-badge-outline">Balanced ~2–3s / phrase</span>
+      </div>
+    </header>
+
+    <!-- MAIN STUDIO WORKSPACE (SINGLE COLUMN AT 390px, 2 COLUMNS AT 1280px) -->
+    <main class="workspace-grid">
+      <!-- LEFT COLUMN: LIVE MIC, AUDIO LEVEL, TOOLBAR & UNDO -->
+      <div class="col-stack">
+        <!-- LIVE DICTATION CONTROLS -->
+        <section class="panel" aria-label="Live Microphone Dictation">
+          <h2 class="panel-title">
+            <span>1. Live Microphone Dictation</span>
+            <span class="muted">Mic: USB / Headset Microphone</span>
+          </h2>
+
+          <div class="mic-controls-row">
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary">[ Start Dictation ]</button>
+              <button type="button" class="btn btn-secondary">[ Pause ]</button>
+              <button type="button" class="btn">[ Stop ]</button>
+            </div>
+            <span class="status-badge-outline">Session: Listening (Offline)</span>
+          </div>
+
+          <div class="audio-meter-box">
+            <div class="audio-meter-header">
+              <span><strong>Audio Input Level</strong> (Live mic monitor)</span>
+              <span class="muted">-18 dB · Speech detected</span>
+            </div>
+            <div class="meter-bars" aria-label="Audio level meter">
+              <span class="meter-bar filled"></span>
+              <span class="meter-bar filled"></span>
+              <span class="meter-bar filled"></span>
+              <span class="meter-bar filled"></span>
+              <span class="meter-bar filled"></span>
+              <span class="meter-bar filled"></span>
+              <span class="meter-bar filled"></span>
+              <span class="meter-bar filled"></span>
+              <span class="meter-bar filled-mid"></span>
+              <span class="meter-bar filled-mid"></span>
+              <span class="meter-bar"></span>
+              <span class="meter-bar"></span>
+              <span class="meter-bar"></span>
+              <span class="meter-bar"></span>
+              <span class="meter-bar"></span>
+              <span class="meter-bar"></span>
+            </div>
+          </div>
+
+          <!-- SPEC §5 Example 1 Live Output & RAM-Only Undo Reference (NOT an editor) -->
+          <div class="ram-phrase-box">
+            <div class="ram-phrase-header">
+              <span>Last Phrase Inserted in MS Word (RAM-only Undo reference)</span>
+              <span class="muted">No built-in editor · 0 history saved</span>
+            </div>
+            <p class="phrase-sample">
+              ബഹുമാനപ്പെട്ട High Court മുമ്പാകെ സമർപ്പിക്കുന്ന Writ Petition പ്രകാരം Section 482 CrPC അനുസരിച്ച്, Interim Stay ആവശ്യപ്പെട്ടുകൊണ്ടുള്ള Affidavit ആണിത്.
+            </p>
+            <p class="phrase-meta">
+              <strong>Undoable target in RAM:</strong> "Interim Stay ആവശ്യപ്പെട്ടുകൊണ്ടുള്ള Affidavit ആണിത്." (followed by paragraph break at Word cursor)
+            </p>
+          </div>
+        </section>
+
+        <!-- PUNCTUATION, PARAGRAPH & UNDO TOOLBAR -->
+        <section class="panel" aria-label="Punctuation and Undo Toolbar">
+          <h2 class="panel-title">
+            <span>2. Punctuation, Paragraph &amp; Undo Toolbar</span>
+            <span class="muted">Click buttons OR speak English / Malayalam commands</span>
+          </h2>
+
+          <div class="toolbar-grid">
+            <button type="button" class="btn">
+              , Comma
+              <span class="btn-sub">"comma" / "കോമ"</span>
+            </button>
+            <button type="button" class="btn">
+              . Full Stop
+              <span class="btn-sub">"full stop" / "പൂർണ്ണവിരാമം"</span>
+            </button>
+            <button type="button" class="btn">
+              ? Question
+              <span class="btn-sub">"question mark" / "ചോദ്യചിഹ്നം"</span>
+            </button>
+            <button type="button" class="btn">
+              : Colon
+              <span class="btn-sub">"colon"</span>
+            </button>
+            <button type="button" class="btn">
+              ; Semicolon
+              <span class="btn-sub">"semicolon"</span>
+            </button>
+            <button type="button" class="btn">
+              ( Open
+              <span class="btn-sub">"open bracket"</span>
+            </button>
+            <button type="button" class="btn">
+              ) Close
+              <span class="btn-sub">"close bracket"</span>
+            </button>
+            <button type="button" class="btn btn-secondary">
+              [NL] New Line
+              <span class="btn-sub">"new line" / "പുതിയ വരി"</span>
+            </button>
+            <button type="button" class="btn btn-secondary">
+              [P] New Paragraph
+              <span class="btn-sub">"new paragraph" / "പുതിയ ഖണ്ഡിക"</span>
+            </button>
+          </div>
+
+          <div class="undo-strip">
+            <button type="button" class="btn btn-primary">&lt;- Undo last phrase</button>
+            <span class="muted">
+              <strong>Safety rule:</strong> Button-only undo (removes only last inserted phrase in MS Word; speaking "undo" never deletes text).
+            </span>
+          </div>
+        </section>
+      </div>
+
+      <!-- RIGHT COLUMN: UNICODE FONTS, STYLES, LEGAL PRESETS & GLOSSARY/BACKUP -->
+      <div class="col-stack">
+        <!-- FONTS, SIZE & TEXT STYLES -->
+        <section class="panel" aria-label="Unicode Fonts and Text Styles">
+          <h2 class="panel-title">
+            <span>3. Unicode Fonts, Size &amp; Text Styles</span>
+            <span class="muted">Unicode fonts only</span>
+          </h2>
+
+          <div class="form-grid-3">
+            <div>
+              <label class="field-label" for="ml-font">Malayalam Unicode Font</label>
+              <select id="ml-font">
+                <option selected>Rachana</option>
+                <option>Noto Sans Malayalam</option>
+                <option>Meera</option>
+                <option>Nirmala UI</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="en-font">English Font</label>
+              <select id="en-font">
+                <option selected>Times New Roman</option>
+                <option>Calibri</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="font-size">Size</label>
+              <select id="font-size">
+                <option>12 pt</option>
+                <option selected>13 pt</option>
+                <option>14 pt</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="style-toolbar">
+            <div>
+              <label class="field-label">Style</label>
+              <div class="style-group">
+                <button type="button" class="btn btn-small"><strong>B</strong> Bold</button>
+                <button type="button" class="btn btn-small"><em>I</em> Italic</button>
+                <button type="button" class="btn btn-small"><u>U</u> Underline</button>
+              </div>
+            </div>
+            <div>
+              <label class="field-label">Alignment</label>
+              <div class="style-group">
+                <button type="button" class="btn btn-small btn-primary">Left</button>
+                <button type="button" class="btn btn-small">Center</button>
+                <button type="button" class="btn btn-small">Right</button>
+                <button type="button" class="btn btn-small">Justify</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- LEGAL LAYOUT PRESETS -->
+        <section class="panel" aria-label="Legal Layout Presets">
+          <h2 class="panel-title">
+            <span>4. Legal Layout Presets</span>
+            <span class="muted">Applies directly to MS Word document</span>
+          </h2>
+
+          <div class="form-grid-2">
+            <div>
+              <label class="field-label" for="layout-preset">Active Layout Preset</label>
+              <select id="layout-preset">
+                <option selected>Legal Petition</option>
+                <option>Affidavit</option>
+                <option>Court Notice</option>
+                <option>High Court Writ (Custom)</option>
+              </select>
+            </div>
+            <div style="display:flex; align-items:flex-end;">
+              <div class="btn-row" style="width:100%;">
+                <button type="button" class="btn btn-primary">[ Apply to Word ]</button>
+                <button type="button" class="btn">[ Save Preset ]</button>
+                <button type="button" class="btn">[ Delete ]</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="preset-summary">
+            <p><strong>Preset Preview ("Legal Petition"):</strong></p>
+            <p>Margins: 1.5 in Left · 1.0 in Top / Bottom / Right</p>
+            <p>Line spacing: 1.5 lines · Numbered headings: Enabled</p>
+            <p>Dictation fonts: Rachana 13 pt (ML) + Times New Roman 13 pt (EN)</p>
+          </div>
+        </section>
+
+        <!-- CUSTOM LEGAL TERMS GLOSSARY & MANUAL EXPORT/IMPORT BACKUP -->
+        <section class="panel" aria-label="Custom Legal Glossary and Backup">
+          <h2 class="panel-title">
+            <span>5. Legal Glossary &amp; Manual Backup</span>
+            <span class="muted">Local only · Zero transcripts</span>
+          </h2>
+
+          <div class="glossary-add-row">
+            <div>
+              <label class="field-label" for="term-input">Legal Term (ML / EN)</label>
+              <input id="term-input" type="text" placeholder="e.g. CrPC, I.A., വക്കാലത്ത്, ഹർജി">
+            </div>
+            <div>
+              <label class="field-label" for="alias-input">Spoken Alias (Optional)</label>
+              <input id="alias-input" type="text" placeholder="e.g. vakkalath, harji">
+            </div>
+            <button type="button" class="btn btn-primary">[ + Add Term ]</button>
+          </div>
+
+          <div class="glossary-list" aria-label="Saved legal glossary terms">
+            <div class="glossary-item">
+              <span><span class="glossary-term">CrPC</span> <span class="muted">English term</span></span>
+              <span class="btn-row">
+                <button type="button" class="btn btn-small">Edit</button>
+                <button type="button" class="btn btn-small">Remove</button>
+              </span>
+            </div>
+            <div class="glossary-item">
+              <span><span class="glossary-term">I.A.</span> <span class="muted">English term</span></span>
+              <span class="btn-row">
+                <button type="button" class="btn btn-small">Edit</button>
+                <button type="button" class="btn btn-small">Remove</button>
+              </span>
+            </div>
+            <div class="glossary-item">
+              <span><span class="glossary-term">വക്കാലത്ത്</span> <span class="muted">Malayalam term</span></span>
+              <span class="btn-row">
+                <button type="button" class="btn btn-small">Edit</button>
+                <button type="button" class="btn btn-small">Remove</button>
+              </span>
+            </div>
+            <div class="glossary-item">
+              <span><span class="glossary-term">ഹർജി</span> <span class="muted">Malayalam term</span></span>
+              <span class="btn-row">
+                <button type="button" class="btn btn-small">Edit</button>
+                <button type="button" class="btn btn-small">Remove</button>
+              </span>
+            </div>
+          </div>
+
+          <div class="backup-box">
+            <label class="field-label">Second Windows PC Portability (Manual File Backup)</label>
+            <div class="btn-row" style="margin-bottom:6px;">
+              <button type="button" class="btn btn-secondary">[ Export Backup (.json) ]</button>
+              <button type="button" class="btn">[ Import Backup (.json) ]</button>
+            </div>
+            <p class="muted" style="margin:0;">
+              Example file: <strong>legal-studio-backup.json</strong> · Saves presets &amp; glossary only (never dictated text or audio).
+            </p>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- WIREFRAME CONDITIONAL ALERT & CONFIRMATION DIALOG STATES (SPEC §5 Examples 1 & 3) -->
+    <section class="states-section" aria-label="Conditional Studio Alerts and Dialog Wireframes">
+      <div class="states-grid">
+        <div class="panel-dashed">
+          <h3 class="panel-title">
+            <span>Wireframe State A: MS Word Focus-Loss Pause Alert</span>
+            <span class="muted">SPEC §5 Ex. 1</span>
+          </h3>
+          <div class="alert-box">
+            [!] Paused — Microsoft Word focus lost or dialog open
+          </div>
+          <p class="muted" style="margin:6px 0;">
+            Triggered when switching away from MS Word or opening a Word dialog (e.g. Save As). Typing into non-Word windows is strictly blocked.
+          </p>
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary">[ Resume in MS Word ]</button>
+            <button type="button" class="btn">[ Stop Session ]</button>
+          </div>
+        </div>
+
+        <div class="panel-dashed">
+          <h3 class="panel-title">
+            <span>Wireframe State B: Optional Online Audio Privacy Dialog</span>
+            <span class="muted">SPEC §5 Ex. 3</span>
+          </h3>
+          <div class="dialog-wireframe">
+            <div class="dialog-wireframe-title">Switch to Internet Mode?</div>
+            <p style="margin:0 0 8px 0;">
+              "Dictation audio will be sent over the internet. Avoid dictating confidential client information. Switch to Internet Mode?"
+            </p>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary">[ Cancel (Keep Offline) ]</button>
+              <button type="button" class="btn">[ Confirm ]</button>
+            </div>
+          </div>
+          <p class="muted" style="margin:6px 0 0 0;">
+            If offline/unreachable: <strong>"No internet connection — using Offline Mode"</strong> (zero billing/sign-in prompts).
+          </p>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

@@ -1,4 +1,35 @@
+# Environment & devteam outputs
 .env
 .results/
 .venv/
 node_modules/
+
+# Python caches & test artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local runtime data, models & build outputs (privacy + large weights)
+data/
+models/
+dist/
+build/
+*.spec
+mlruns/
+wandb/
+*.parquet
+*.feather
+*.pkl
+*.joblib
+*.pt
+*.pth
+*.ckpt
+*.h5
+*.onnx
+*.safetensors
+*.bin

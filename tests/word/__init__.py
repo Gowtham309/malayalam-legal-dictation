@@ -1,0 +1,1 @@
+"""Word COM bridge tests."""

@@ -1,0 +1,50 @@
+{
+  "agents": {
+    "frontend-coder": {
+      "write_add": [
+        "src/ui/**",
+        "tests/ui/**"
+      ],
+      "deny": [
+        "src/domain/**",
+        "src/dictation/**",
+        "src/audio/**",
+        "src/asr/**",
+        "src/nlp/**",
+        "src/word/**",
+        "src/store/**",
+        "src/app/**",
+        "assets/**",
+        "scripts/**",
+        "pyproject.toml",
+        "uv.lock"
+      ]
+    },
+    "backend-coder": {
+      "write_add": [
+        "src/domain/**",
+        "src/dictation/**",
+        "src/audio/**",
+        "src/asr/**",
+        "src/nlp/**",
+        "src/word/**",
+        "src/store/**",
+        "src/app/**",
+        "assets/defaults/**",
+        "tests/domain/**",
+        "tests/dictation/**",
+        "tests/audio/**",
+        "tests/asr/**",
+        "tests/nlp/**",
+        "tests/word/**",
+        "tests/store/**",
+        "tests/e2e/**",
+        "scripts/fetch_models.py"
+      ],
+      "deny": [
+        "src/ui/**",
+        "tests/ui/**"
+      ]
+    }
+  }
+}

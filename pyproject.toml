@@ -1,0 +1,124 @@
+[project]
+name = "malayalam-legal-dictation"
+version = "0.1.0"
+description = "Offline Malayalam & English legal dictation studio for MS Word"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "av==19.0.1",
+    "ctranslate2==4.9.1",
+    "faster-whisper==1.2.1",
+    "numpy==2.5.5",
+    "onnxruntime==1.31.1",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.3",
+    "pyside6==6.12.0",
+    "pywin32==312",
+    "silero-vad==6.3",
+    "sounddevice==0.5.6",
+]
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = [
+    "detect-secrets==1.5.0",
+    "import-linter==2.17",
+    "mypy==2.4.1",
+    "pyinstaller==6.19.0",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "pytest-qt==4.5.0",
+    "radon==6.0.1",
+    "ruff==0.17.4",
+    "types-pywin32==312.0.0.20261104",
+]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "C90", "PL", "RUF"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 5
+max-statements = 40
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_return_any = true
+disallow_any_generics = true
+
+[[tool.mypy.overrides]]
+module = [
+    "sounddevice.*",
+    "sounddevice",
+    "silero_vad.*",
+    "silero_vad",
+    "faster_whisper.*",
+    "faster_whisper",
+    "ctranslate2.*",
+    "ctranslate2",
+    "onnxruntime.*",
+    "onnxruntime",
+    "av.*",
+    "av",
+]
+ignore_missing_imports = true
+
+[tool.importlinter]
+root_package = "src"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Inward layer hierarchy"
+type = "layers"
+layers = [
+    "src.app",
+    "src.ui : src.dictation : src.audio : src.asr : src.nlp : src.word : src.store",
+    "src.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "Sibling modules independent"
+type = "independence"
+modules = [
+    "src.ui",
+    "src.dictation",
+    "src.audio",
+    "src.asr",
+    "src.nlp",
+    "src.word",
+    "src.store",
+]
+
+[[tool.importlinter.contracts]]
+name = "UI isolated from OS audio, ASR, and Word COM"
+type = "forbidden"
+source_modules = ["src.ui"]
+forbidden_modules = [
+    "sounddevice",
+    "faster_whisper",
+    "ctranslate2",
+    "win32com",
+    "pythoncom",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+qt_api = "pyside6"
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true

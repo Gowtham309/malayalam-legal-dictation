@@ -1,58 +1,135 @@
-# SPEC — {{project}}
+# SPEC — malayalam-legal-dictation
 
 > Written by the planner from the owner's answers, round by round. Approved before any design.
-> Lines marked *(assumed)* were decided by the planner because the owner chose "decide for me".
+> Lines marked *(assumed)* were decided by the planner because the owner chose "decide for me" or to close remaining open items in the final round.
 
 ## 1. Goal
-{{one paragraph: what problem this solves and for whom}}
+Convert live microphone dictation in Malayalam mixed with English legal terms into accurate standard Unicode text typed directly phrase-by-phrase into an already-open desktop Microsoft Word document on a standard Windows 10/11 laptop or office PC (CPU-only, 8–16 GB RAM, USB/headset mic), with voice commands (in English or Malayalam) and clickable toolbar buttons for punctuation, paragraphs, and Undo last phrase, automatic pause-and-alert safety if MS Word closes, opens a dialog, or focus moves to any third-party app (while keeping dictation active for direct Studio toolbar clicks), selectable installed Malayalam Unicode fonts and an English font, font sizes, text styles, legal document layout presets (margins, line spacing, numbered headings), and a local custom legal terms glossary with manual Export/Import backup across Windows PCs. Runs offline by default without saving any dictated text for client privacy, with an optional strictly zero-cost, no-account internet mode guarded by an explicit online-audio privacy confirmation warning only if a reliable free no-account option works (otherwise strictly offline-only), helping a lawyer prepare legal documents daily without relying on a human typist.
 
 ## 2. Users
 | User | What they want | How often |
 |---|---|---|
+| Lawyer (owner's father) | Dictate Malayalam legal content mixed with English legal terms live phrase-by-phrase into an already-open desktop MS Word document on a standard Windows 10/11 PC (CPU-only, 8–16 GB RAM, USB/headset mic) using voice commands or toolbar buttons, Unicode Malayalam and English fonts, text styles, legal layout presets, and a custom legal glossary (portable manually via Export/Import backup to a second Windows PC), offline by default without saving transcripts | Daily drafting — several 15–45 minute sessions per day |
 
 ## 3. User stories
 | ID | As a… | I want to… | So that… | Acceptance (checkable) |
 |---|---|---|---|---|
-| US-01 | | | | |
+| US-01 | Lawyer | Speak live into a microphone in Malayalam mixed with English legal terms and get accurate mixed-script Unicode text | I do not need a human typist, English legal terms remain in English, and punctuation/paragraphs follow naturally by voice | Speaking a Malayalam legal sentence containing English legal terms and spoken starter punctuation/paragraph commands outputs standard Unicode Malayalam script for Malayalam words, English script for English terms, delivers each phrase in a balanced ~2–3 second per-phrase cadence on the target CPU-only Windows PC for higher accuracy, recognizes spoken punctuation commands only when spoken with brief pauses before and after (leaving continuous words such as `"limitation period"` or `"notice period"` literal), and applies commanded punctuation and line/paragraph breaks instead of typing standalone command phrases literally *(starter voice command phrase list assumed in §4)* |
+| US-02 | Lawyer | Have dictated text typed directly phrase-by-phrase into my already-open Windows desktop Microsoft Word window with chosen font, size, text styles, clickable toolbar buttons for punctuation, paragraphs, and "Undo last phrase", and safe pause behavior if Word loses focus | My legal documents take shape live in Word with proper typography and safe, hands-on toolbar control without manual copy-paste, accidental voice deletion, or typing into the wrong window | With desktop MS Word open on Windows and cursor placed, each spoken phrase inserts directly at the cursor with the selected font, size, and text style (bold, italic, underline, alignment); clicking Dictation Studio's own toolbar buttons (`Comma`, `Full Stop`, `New Line`, `New Paragraph`, text styles, pickers, or `"Undo last phrase"`) keeps live dictation active and inserts punctuation/breaks, toggles formatting, or acts on Word without pausing; clicking the studio `"Undo last phrase"` button removes only the most recently inserted spoken phrase together with any trailing Studio toolbar punctuation/breaks attached to it from Word (button-only undo, no voice-command undo), or warns and asks the user to use Word `Ctrl+Z` if manual Word edits occurred after insertion; and if Word closes, opens a blocking dialog, or focus moves to any third-party app, dictation immediately pauses and displays an alert in the studio without typing elsewhere |
+| US-03 | Lawyer | Run dictation offline by default, with an optional internet mode only if a strictly zero-cost, no-account option works reliably (otherwise strictly offline-only) | Client legal dictations stay private on my Windows PC with zero subscription fees, paid API costs, or account sign-ups | App starts in offline mode with zero network calls and no login/account prompts; if a reliable free no-account online mode is supported, toggling it requires confirming an explicit warning dialog stating that audio goes online and advising against dictating confidential client info (canceling keeps Offline Mode active), shows an active online-mode status indicator when enabled, and falls back cleanly to Offline Mode if unreachable (if no reliable free no-account option works, the app operates strictly offline-only with no dead online controls) |
+| US-04 | Lawyer | Switch between installed Malayalam Unicode fonts and an English font, and apply legal document layout presets (margins, line spacing, numbered headings) in MS Word | My documents match different court/filing font and page-layout standards with one click using standard Unicode fonts only | Selecting another installed Malayalam Unicode font or English font updates subsequent dictation formatting in Word, and selecting a legal layout preset configures margins, line spacing, and numbered headings in the active MS Word document |
+| US-05 | Lawyer | Save, manage, and manually export/import font/layout presets and a local custom legal terms glossary across sessions and to a second Windows PC while saving zero dictated text | Frequently used court layouts and specialized legal terms stay accurate across sessions and on a second Windows PC while client dictations leave zero trace on disk | Adding, editing, or deleting a custom legal term or saving a font/layout preset persists across app restarts, improves/preserves matching glossary terms in dictated output, can be manually exported to a local backup file and imported onto the same or a second Windows PC (presets and glossary only; wiping a PC without exporting resets to built-in defaults), and writes zero dictated text, transcripts, or audio recordings to disk |
 
 ## 4. Main flows
-### F-1 · {{flow name}}
-1. {{step}}
-2. {{step}}
-- Errors / edge cases: {{what happens when…}}
+1. **Live phrase-by-phrase dictation into an open Windows MS Word document** *(covers US-01, US-02)*:
+   - Lawyer opens desktop Microsoft Word on Windows 10/11 and places the cursor where text should go.
+   - Lawyer confirms offline mode (default) or optional free no-account internet mode (if supported and confirmed), picks the Malayalam Unicode font and English font, font size, and text styles (bold, italic, underline, alignment) in Dictation Studio.
+   - Lawyer starts live microphone dictation for a 15–45 minute drafting session and speaks Malayalam mixed with English legal terms, saying punctuation/paragraph commands in English or Malayalam or clicking punctuation/paragraph buttons on the studio toolbar (and using the studio `"Undo last phrase"` button if the latest inserted phrase needs removal). Direct clicks on Dictation Studio's own toolbar buttons and pickers keep live dictation active and act on MS Word without triggering a focus-loss pause.
+   - **Starter voice command phrases *(assumed)***:
+     - English: `"comma"` (`,`), `"full stop"` / `"period"` (`.`), `"question mark"` (`?`), `"colon"` (`:`), `"semicolon"` (`;`), `"open bracket"` (`(`), `"close bracket"` (`)`), `"new line"` (line break), `"new paragraph"` (paragraph break).
+     - Malayalam: `"കോമ"` / `"koma"` (`,`), `"പൂർണ്ണവിരാമം"` (`.`), `"ചോദ്യചിഹ്നം"` (`?`), `"പുതിയ വരി"` (line break), `"പുതിയ ഖണ്ഡിക"` (paragraph break).
+     - **Punctuation pause rule**: Spoken punctuation commands are recognized as punctuation only when spoken with brief pauses before and after. Words such as `"period"` or `"comma"` spoken continuously within normal speech without brief pauses before and after (e.g., `"limitation period"`, `"notice period"`, `"period of six months"`) are transcribed literally as words.
+     - Safety rule: No voice command ever triggers Undo; undo is strictly via the `"Undo last phrase"` toolbar button (plus standard `Ctrl+Z` in MS Word).
+   - As each phrase completes (balanced ~2–3 seconds per phrase for higher mixed Malayalam + English legal accuracy), the system applies the custom legal glossary, produces standard Unicode Malayalam for Malayalam words while keeping English legal terms in English, and types the formatted text and punctuation/breaks directly at the cursor in the open MS Word window. Only the single most recently inserted spoken phrase reference stays in RAM (trailing Studio toolbar punctuation/break clicks made after that phrase attach to that same in-RAM reference, so long 15–45 minute sessions accumulate zero transcript history in RAM or on disk).
+   - **Error paths**:
+     - No microphone detected or USB/headset mic permission denied → show clear alert in the studio without crashing.
+     - Desktop MS Word closes, opens a blocking modal dialog, or Windows focus moves to any third-party application (direct clicks on Dictation Studio's own toolbar/controls keep dictation active and do not pause) → immediately pause live dictation, block typing into any other window, and show a clear alert in the studio until Word is focused/ready again and the lawyer resumes.
+     - Misheard word or wrongly inserted phrase → lawyer clicks the studio `"Undo last phrase"` button (button-only; never triggered by voice command) to remove the most recently inserted spoken phrase together with any attached trailing Studio toolbar punctuation/breaks using the single in-RAM reference (or edits manually via `Ctrl+Z` in Word). If manual edits occurred in MS Word after that insertion, warn and ask the user to use Word `Ctrl+Z` instead of altering edited text. If Word lacks focus when Undo is clicked, alert clearly without crashing; if no undoable phrase exists in RAM, keep the button disabled or inform cleanly.
+2. **Switching Malayalam Unicode / English fonts and applying legal layout presets** *(covers US-04)*:
+   - With a desktop MS Word document open, lawyer picks an installed Malayalam Unicode font (e.g., `Noto Sans Malayalam`, `Rachana`, `Meera`, `Nirmala UI`) or an English font (e.g., `Times New Roman`, `Calibri`), or selects a legal layout preset (margins, line spacing, numbered headings).
+   - System applies the chosen layout preset to the active MS Word document and applies the selected font and text styles to subsequent dictated text.
+   - **Error paths**:
+     - No open MS Word document, read-only document, or blocking Word dialog → alert the lawyer clearly without discarding selected studio settings.
+     - Selected font is not installed on the Windows PC → alert clearly and fall back to the default installed Unicode Malayalam or English font.
+3. **Switching between offline (default) and optional zero-cost, no-account internet mode** *(covers US-03)*:
+   - App always starts in offline mode with zero network activity and zero login/account prompts.
+   - If a reliable free no-account online speech option exists and the lawyer toggles `Internet Mode`, the studio displays a confirmation warning dialog stating that live dictation audio will be sent over the internet and advising the lawyer to avoid dictating confidential client information. Only after explicit confirmation does it switch to Internet Mode (displaying a visible `"Internet Mode — Audio Sent Online"` banner); canceling leaves Offline Mode active. Switching back to `Offline Mode` happens immediately without confirmation. If no reliable free no-account online option works, the app runs strictly offline-only without non-working online controls.
+   - **Error paths**:
+     - Internet Mode toggled when offline, unreachable, or connection drops mid-session → inform the lawyer clearly (`"Internet mode unavailable — switched back to Offline Mode"`) and fall back to offline mode cleanly without crashing.
+4. **Managing custom legal terms glossary, font/layout presets, and manual Export/Import backup** *(covers US-05)*:
+   - Lawyer opens the Glossary & Presets controls in Dictation Studio to add, edit, or remove custom Malayalam or English legal terms, or save the current font/size/margin/spacing configuration as a named legal layout preset. Built-in starter legal layout presets (e.g., `Legal Petition`, `Affidavit`, `Court Notice`) and starter bilingual legal terms are provided out of the box *(assumed)*.
+   - Lawyer can manually export saved presets and custom glossary entries to a portable local backup file and import that backup file later on the same Windows PC or on a second Windows PC (excluding any dictated text or audio). On Import, non-conflicting entries merge cleanly and the studio asks confirmation before updating any matching existing preset or glossary term name *(assumed)*.
+   - Saved glossary entries and presets persist locally across sessions; zero past dictated text, transcripts, or audio recordings are stored on disk.
+   - **Error paths**:
+     - Blank or duplicate glossary term or preset name → show inline validation warning without overwriting existing items.
+     - Corrupted local settings/glossary file on startup → warn clearly and fall back to built-in defaults without crashing.
+     - Invalid, unreadable, or corrupted backup file selected on Import → alert clearly and keep existing local presets and glossary intact.
 
 ## 5. Inputs and outputs (concrete examples)
-| Flow | Example input | Expected output |
-|---|---|---|
+- **Example 1 — Live mixed Malayalam + English legal dictation, pause-delimited punctuation commands, Studio toolbar focus, Undo last phrase, and third-party/dialog pause (Flow 1)**:
+  - **Setup**: Desktop MS Word open on Windows 11; Malayalam Unicode font `Noto Sans Malayalam` (`12 pt`), English font `Times New Roman`, normal text style; offline balanced mode active (~2–3 seconds per phrase).
+  - **Input (spoken + voice/button command)**: *"Bahumaanappetta High Court mumpake samarpikkunna Writ Petition prakaram Section 482 CrPC anusarichu [brief pause] comma [brief pause] Interim Stay aavashyappettukondulla Affidavit aanithu [brief pause] full stop [brief pause] puthiya khandika"* (or clicking the `Full Stop` and `New Paragraph` toolbar buttons instead of saying *"full stop"* and *"puthiya khandika"*); followed by continuous speech without brief pauses around `"period"`: *"notice period prakaram"*.
+  - **Output (typed phrase-by-phrase into MS Word at cursor within ~2–3 seconds per phrase)**:
+    `ബഹുമാനപ്പെട്ട High Court മുമ്പാകെ സമർപ്പിക്കുന്ന Writ Petition പ്രകാരം Section 482 CrPC അനുസരിച്ച്, Interim Stay ആവശ്യപ്പെട്ടുകൊണ്ടുള്ള Affidavit ആണിത്.`
+    *(followed by a paragraph break at the MS Word cursor)*, and continuous `"notice period prakaram"` outputs `notice period പ്രകാരം` (preserving `"period"` literally).
+  - **Undo last phrase (with trailing toolbar punctuation/breaks & manual-edit safety)**: Clicking the Studio `"Undo last phrase"` button removes only the last inserted phrase (`Interim Stay ആവശ്യപ്പെട്ടുകൊണ്ടുള്ള Affidavit ആണിത്.`) from MS Word—and when the lawyer speaks `"Interim Stay aavashyappettukondulla Affidavit aanithu"` and then clicks Studio's `Full Stop` and `New Paragraph` toolbar buttons, clicking `"Undo last phrase"` removes both that spoken phrase and the attached trailing `.` + paragraph break together. Speaking the word *"undo"* does not delete text. If the lawyer manually edits text in MS Word after insertion and then clicks `"Undo last phrase"`, Studio warns and asks the user to use Word `Ctrl+Z` instead.
+  - **Studio toolbar focus & external focus lost / dialog open**: Clicking Dictation Studio's own toolbar buttons (e.g., `Comma`, `Bold`, font picker, or `"Undo last phrase"`) keeps live dictation active and acts on MS Word without pausing; clicking into any third-party app (e.g., browser or File Explorer) or opening Word's `Save As` dialog pauses dictation immediately and shows `"Paused — Microsoft Word focus lost or dialog open"` in the Studio without typing elsewhere.
+- **Example 2 — Unicode Malayalam & English font change and legal layout preset (Flow 2)**:
+  - **Input**: Lawyer switches Malayalam Unicode font from `Noto Sans Malayalam` to `Rachana` (`13 pt`), sets English font to `Times New Roman`, and activates the `Legal Petition` layout preset.
+  - **Output (in active MS Word document)**: Page margins update (`1.5 in` left, `1.0 in` top/bottom/right), line spacing updates (`1.5 lines`), numbered heading formatting is configured, and subsequent dictated phrases insert in `Rachana 13 pt` (with `Times New Roman` for English segments).
+- **Example 3 — Offline default, online-audio confirmation warning, & zero-cost, no-account fallback (Flow 3)**:
+  - **Input**: App opens in `Offline (Default)` (no accounts, ₹0 cost). If a free no-account internet mode is available and the lawyer toggles `Internet Mode`, a confirmation warning pops up: *"Dictation audio will be sent over the internet. Avoid dictating confidential client information. Switch to Internet Mode?"* Lawyer clicks **Confirm** while Wi-Fi is disconnected (or clicks **Cancel**).
+  - **Output**: Clicking **Cancel** stays immediately in `Offline (Default)` with zero network calls; confirming while disconnected reverts cleanly showing `"No internet connection — using Offline Mode"` without crashing or showing any sign-in/billing prompt. (If no reliable free no-account online service is viable, only `Offline Mode` is offered.)
+- **Example 4 — Custom legal terms glossary, layout preset persistence, and manual Export/Import backup to a second Windows PC with zero transcript history (Flow 4)**:
+  - **Input**: On Office PC, lawyer adds custom glossary terms (`CrPC`, `I.A.`, `വക്കാലത്ത്`, `ഹർജി`), saves layout preset `"High Court Writ"`, dictates a 30-minute affidavit into MS Word, exports a manual backup file (`legal-studio-backup.json`), closes the studio, and copies `legal-studio-backup.json` to a second Windows laptop to import it there.
+  - **Output**: `"High Court Writ"` and the 4 glossary terms persist across restarts on Office PC and restore cleanly when imported on the second Windows laptop; zero dictated affidavit sentences or microphone audio files exist anywhere on disk on either PC. If a PC is wiped without exporting first, a fresh install resets to built-in defaults.
 
 ## 6. Data
-- What is stored, where it comes from, rough size/volume, retention:
+- **Stored locally on this Windows PC**:
+  - **Font & legal layout presets**: Preset name, selected Malayalam Unicode font, selected English font, font size, text style flags, margins, line spacing, and numbered heading settings. Source: built-in starter defaults *(assumed)* + user edits in studio. Rough volume: ~5–30 presets (`< 50 KB`).
+  - **Custom legal terms glossary**: User-entered Malayalam and English legal terms and preferred spellings/aliases (plus built-in starter legal terms *(assumed)*). Source: user entries in studio (+ starter defaults). Rough volume: tens to a few hundred terms (`< 1 MB`).
+  - **Manual Export/Import backup file (user-triggered)**: Portable local copy of presets and custom legal glossary only, saved to or loaded from a user-chosen path for backup or transfer to a second Windows PC. Rough volume: `< 1 MB`. Contains zero dictated text or audio.
+- **Explicitly NOT stored (ephemeral RAM only, for client privacy)**:
+  - Past dictated text, document transcripts, client names, microphone audio recordings, and the single transient `"Undo last phrase"` reference (covering the most recently spoken phrase plus any attached trailing Studio toolbar punctuation/breaks) are **never** written to disk during or after any session (and only the most recent phrase reference is kept in RAM during active dictation).
 
 ## 7. Screens (UI projects)
 | Screen | Purpose | Key elements | Wireframe |
 |---|---|---|---|
-| | | | docs/wireframes/{{screen}}.png |
+| Dictation Studio (compact Windows control window) | Control live mic dictation, offline/optional online mode (with confirmation warning dialog), voice-command equivalents on clickable toolbar buttons, Undo last phrase, Word focus-loss alert, Malayalam Unicode & English fonts, text styles, legal layout presets, and custom legal glossary + manual Export/Import backup while desktop MS Word stays open | Mic Start/Pause/Stop, audio level indicator, Offline (Default) / optional free no-account Internet toggle + online-audio privacy confirmation warning dialog (if supported), MS Word connection & focus-loss pause alert banner (pauses on Word close, Word dialog, or third-party app focus; direct Studio toolbar clicks keep dictation active), clickable punctuation & paragraph toolbar buttons (`Comma`, `Full Stop`, `New Line`, `New Paragraph`), `"Undo last phrase"` button, installed Malayalam Unicode font picker + English font picker, font size & style buttons (`Bold`, `Italic`, `Underline`, alignment), legal layout preset selector & save/manage action, and custom legal terms glossary + Export/Import Backup controls | `docs/wireframes/dictation-studio.html` *(created in wireframe step)* |
 
 ## 8. Integrations
-- External services, APIs, accounts, keys needed:
+- Local Windows USB or headset microphone audio input.
+- Local Windows desktop Microsoft Word application integration (live phrase typing, focus/dialog detection, undo last inserted phrase, Unicode font/text styles, and document layout presets).
+- Optional internet speech recognition mode: Strictly zero cost and no external user accounts only, gated by an explicit user privacy confirmation warning (included only if a reliable free no-account option works; otherwise strictly offline-only).
 
 ## 9. Non-functional
-- Scale / load: · Latency: · Offline: · Security & privacy: · Cost limits: · Platforms/devices:
+- **Scale / load**: Single user (lawyer) drafting daily across several 15–45 minute sessions per day on a Windows PC (with optional manual Export/Import backup transfer to a second Windows PC).
+- **Latency**: Balanced live phrase-by-phrase mode targeting ~2–3 seconds per phrase on a CPU-only 8–16 GB RAM Windows PC, prioritizing higher mixed Malayalam + English legal recognition accuracy over sub-second streaming.
+- **Offline**: Offline by default (core dictation runs locally without internet); optional internet mode allowed only if strictly zero-cost and account-free, otherwise strictly offline-only.
+- **Security & privacy**: Confidential legal dictations stay local in offline mode, and zero past dictated text, transcripts, or audio recordings are saved to disk; toggling optional online mode (if supported) requires confirming an explicit warning that live audio goes online and should not include confidential client information.
+- **Cost limits**: Strictly zero cost (`₹0` / `$0`) and zero user accounts, subscriptions, or paid API keys.
+- **Platforms/devices**: Standard Windows 10 or Windows 11 laptop or office desktop PC (no dedicated GPU, 8–16 GB RAM) with a USB or headset microphone and desktop Microsoft Word installed.
 
 ## 10. Constraints
-- Stack preferences or bans · deadline · deployment target · budget:
+- Deployment target: Local Windows 10/11 PC with desktop Microsoft Word installed.
+- Hardware capability: Standard Windows 10/11 laptop or office PC without a dedicated graphics card (CPU-only execution, 8–16 GB RAM) and a USB/headset mic.
+- Cost & account constraint: Strictly zero cost and zero external user accounts.
+- Font constraint: Unicode fonts only (installed Malayalam Unicode fonts + English font).
+- Stack preferences or bans: None specified by owner; assumes standard zero-cost open-source Windows desktop/CPU components without paid SDKs, proprietary licenses, or external accounts *(assumed)*.
+- Deadline: No fixed deadline specified by owner; assumes phased delivery with working offline live dictation into MS Word prioritized first *(assumed)*.
 
 ## 11. Non-goals (explicitly out)
--
+- Pre-recorded audio file batch transcription (live microphone dictation only, per Round 1 Q1).
+- Full built-in Word-replacement document editor or pre-insertion floating text editor inside the app (types directly phrase-by-phrase into an already-open MS Word window, per Round 1 Q2 & Round 2 Q2).
+- macOS, Linux, mobile devices, and browser-based Word Online support (Windows PC with desktop MS Word only, per Round 2 Q3).
+- Paid cloud speech APIs, subscriptions, or external user accounts (strictly zero cost and no accounts, per Round 3 Q1).
+- Legacy non-Unicode Malayalam font encodings such as ML-TT, FML, or ASCII-mapped fonts (Unicode fonts only, per Round 3 Q3).
+- Storing past dictated text, searchable dictation history, or audio recordings on disk, and voice-triggered undo commands (client privacy & button-only undo safety, per Round 3 Q4 & Round 4 Q2).
+- Automatic cloud sync or user accounts across multiple PCs (second-PC sharing is manual Export/Import backup file only, per Round 5 Q1).
 
 ## 12. Definition of done
-- [ ] {{observable outcome the owner can check}}
+- [ ] **Live mixed dictation & voice/toolbar commands into MS Word *(assumed)***: On a CPU-only Windows 10/11 PC (8–16 GB RAM) with desktop MS Word open and a USB/headset mic active, dictating a Malayalam legal sentence containing English legal terms (including continuous phrases like `"limitation period"` or `"notice period"`) and spoken starter punctuation/paragraph commands inserts accurate standard Unicode Malayalam and English text directly at the Word cursor within ~2–3 seconds per phrase, recognizes spoken punctuation commands only when spoken with brief pauses before and after (leaving continuous `"period"` literal), and clicking the `Comma`, `Full Stop`, `New Line`, and `New Paragraph` toolbar buttons inserts matching punctuation/breaks cleanly while keeping live dictation active.
+- [ ] **Word focus safety & button-only Undo *(assumed)***: Direct clicks on Dictation Studio's own toolbar buttons/pickers keep live dictation active and act on MS Word, while switching focus to any third-party app, closing Word, or opening a blocking Word dialog immediately pauses dictation and shows a clear alert in Dictation Studio without typing into any other window; clicking `"Undo last phrase"` removes only the most recently inserted spoken phrase together with any attached trailing Studio toolbar punctuation/breaks in Word (or warns and asks the user to use Word `Ctrl+Z` if manual Word edits occurred), while speaking `"undo"` never deletes text.
+- [ ] **Unicode fonts, text styles, and legal layout presets *(assumed)***: Switching between installed Malayalam Unicode fonts (`Noto Sans Malayalam`, `Rachana`, etc.), an English font (`Times New Roman`, etc.), font sizes, and bold/italic/underline/alignment styles updates subsequent dictated text in Word, and activating a legal layout preset configures margins, line spacing, and numbered headings in the active MS Word document.
+- [ ] **Offline default, zero-cost rule, and online privacy warning *(assumed)***: The studio launches offline with zero network calls, zero login prompts, and ₹0 cost; if a reliable free no-account online mode is supported, toggling it displays the online-audio privacy confirmation warning (Cancel keeps Offline Mode) and falls back cleanly to Offline Mode when offline (otherwise strictly offline-only with no dead online controls).
+- [ ] **Custom glossary, manual Export/Import to a second PC, and zero disk traces *(assumed)***: Adding custom legal terms and saving a layout preset persists across restarts, preserves/improves matching glossary terms in dictation, exports to a backup file that restores cleanly when imported on a second Windows PC, and leaves zero dictated text, transcripts, or audio recordings anywhere on disk across 15–45 minute drafting sessions.
 
 ## 13. Data safety
-- Backup: {{where a copy lives, or "none"}} · Second device: {{does data follow the user, or stay on one device}}
-- If the device is wiped or the app reinstalled, the user loses: {{…}}
-- Undo: {{which actions can be undone (delete, edit, import), or "none"}}
-- Answered by the owner, never assumed. "No backup" is fine when the owner chose it knowing the consequence.
+- Backup: Manual Export/Import backup file for font/layout presets and custom legal glossary (zero dictated text or audio included). *(Answered by owner)*
+- Second device: Yes — manually via exporting the backup file (presets and custom legal glossary only) from the first Windows PC and importing it onto the second Windows PC. *(Answered by owner in Round 5 Q1)*
+- If the device is wiped or the app reinstalled without exporting a backup file first, the user loses: all custom-saved font/layout presets and custom legal glossary entries (the app resets to built-in defaults; zero dictated text or transcripts were ever stored). *(Answered by owner)*
+- Undo: Studio `"Undo last phrase"` button only (no voice-command undo; removes the most recently inserted spoken phrase together with any attached trailing Studio toolbar punctuation/breaks in MS Word using an in-RAM reference only, and warns/asks the user to use Word `Ctrl+Z` if manual Word edits occurred, plus standard `Ctrl+Z` inside MS Word). *(Answered by owner)*
+- Answered by the owner, never assumed.
 
 ## Open questions
-- none
+- None — all Round 1–5 owner answers and critic gap answers (G-1, G-3, G-5) incorporated; remaining open items closed as explicit *(assumed)* defaults in Round 6 for owner confirmation on the spec card.

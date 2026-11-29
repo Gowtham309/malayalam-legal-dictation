@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Malayalam Legal Dictation Studio — HLD Data Flow</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      padding: 16px;
+      display: flex;
+      justify-content: center;
+    }
+    .canvas-card {
+      width: 1340px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+      overflow: hidden;
+    }
+    svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas-card">
+    <svg viewBox="0 0 1340 810" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="High-Level Architecture and Data Flow Diagram">
+      <defs>
+        <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8" />
+        </marker>
+        <marker id="arrow-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155" />
+        </marker>
+        <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669" />
+        </marker>
+        <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706" />
+        </marker>
+        <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626" />
+        </marker>
+      </defs>
+
+      <!-- Background Header -->
+      <rect x="0" y="0" width="1340" height="80" fill="#0f172a" />
+      <text x="26" y="36" fill="#ffffff" font-size="21" font-weight="700">Malayalam Legal Dictation Studio — High-Level Design &amp; Data Flow</text>
+      <text x="26" y="60" fill="#cbd5e1" font-size="12.5">Windows 10/11 CPU-Only (8–16 GB RAM) · Offline Default (₹0 / 0 Accounts) · Direct MS Word Bridge · Zero Dictated Text or Audio Saved</text>
+
+      <!-- Main Studio Process Boundary -->
+      <rect x="225" y="96" width="845" height="546" rx="12" fill="#f8fafc" stroke="#64748b" stroke-width="2" stroke-dasharray="8 5" />
+      <text x="242" y="118" fill="#334155" font-size="12" font-weight="700" letter-spacing="0.4">DICTATION STUDIO DESKTOP PROCESS (Volatile RAM Pipeline)</text>
+
+      <!-- EXTERNAL LEFT: Lawyer & Mic -->
+      <rect x="20" y="136" width="170" height="88" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.8" />
+      <text x="105" y="160" text-anchor="middle" fill="#1e3a8a" font-size="13" font-weight="700">Lawyer (User)</text>
+      <text x="105" y="179" text-anchor="middle" fill="#334155" font-size="11">Speaks ML + EN legal text</text>
+      <text x="105" y="195" text-anchor="middle" fill="#334155" font-size="11">Clicks Studio toolbar</text>
+      <text x="105" y="211" text-anchor="middle" fill="#334155" font-size="11">Exports/Imports backup</text>
+
+      <rect x="20" y="280" width="170" height="96" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.8" />
+      <text x="105" y="304" text-anchor="middle" fill="#1e3a8a" font-size="13" font-weight="700">USB / Headset Mic</text>
+      <text x="105" y="323" text-anchor="middle" fill="#334155" font-size="11">Windows Audio Input</text>
+      <text x="105" y="339" text-anchor="middle" fill="#334155" font-size="11">16 kHz Mono PCM</text>
+      <text x="105" y="355" text-anchor="middle" fill="#334155" font-size="11">Live unplug detection</text>
+
+      <!-- STUDIO ROW 1: M1 & M4 -->
+      <rect x="245" y="134" width="350" height="92" rx="8" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.8" />
+      <text x="420" y="156" text-anchor="middle" fill="#14532d" font-size="13" font-weight="700">M1 · Studio UI &amp; Non-Pausing Toolbar</text>
+      <text x="420" y="175" text-anchor="middle" fill="#334155" font-size="11">Whitelisted studio_hwnd · All 9 Cmd Buttons</text>
+      <text x="420" y="191" text-anchor="middle" fill="#334155" font-size="11">Fonts/Styles/Headings · Privacy Warning Dialog</text>
+      <text x="420" y="207" text-anchor="middle" fill="#334155" font-size="11">Focus/Lag Alerts · Glossary &amp; Backup Dialogs</text>
+
+      <rect x="805" y="134" width="245" height="92" rx="8" fill="#faf5ff" stroke="#9333ea" stroke-width="1.8" />
+      <text x="927" y="156" text-anchor="middle" fill="#581c87" font-size="13" font-weight="700">M4 · Speech Engine Router</text>
+      <text x="927" y="175" text-anchor="middle" fill="#334155" font-size="11">Offline CPU Default (0 network calls)</text>
+      <text x="927" y="191" text-anchor="middle" fill="#334155" font-size="11">Glossary Biasing · 0 Accounts / ₹0</text>
+      <text x="927" y="207" text-anchor="middle" fill="#334155" font-size="11">4s Timeout &amp; In-RAM Offline Fallback</text>
+
+      <!-- STUDIO ROW 2: M3, M2 (Center Hub), M5 -->
+      <rect x="245" y="276" width="220" height="104" rx="8" fill="#fefce8" stroke="#ca8a04" stroke-width="1.8" />
+      <text x="355" y="298" text-anchor="middle" fill="#713f12" font-size="13" font-weight="700">M3 · Audio Capture &amp; VAD</text>
+      <text x="355" y="317" text-anchor="middle" fill="#334155" font-size="11">In-RAM PCM Only (0 disk)</text>
+      <text x="355" y="333" text-anchor="middle" fill="#334155" font-size="11">40s Silence Gate · Level</text>
+      <text x="355" y="349" text-anchor="middle" fill="#334155" font-size="11">2–3s &amp; Max Split · Pause Tag</text>
+      <text x="355" y="365" text-anchor="middle" fill="#334155" font-size="11">Mic Unplug Detection</text>
+
+      <rect x="535" y="276" width="230" height="104" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="2" />
+      <text x="650" y="298" text-anchor="middle" fill="#1e3a8a" font-size="13" font-weight="700">M2 · Dictation Coordinator</text>
+      <text x="650" y="317" text-anchor="middle" fill="#334155" font-size="11">Idle / Listening / Paused / Stopped</text>
+      <text x="650" y="333" text-anchor="middle" fill="#334155" font-size="11">Bounded RAM Queue (max 3)</text>
+      <text x="650" y="349" text-anchor="middle" fill="#334155" font-size="11">CPU Lag Badge · Pause/Stop Flush</text>
+      <text x="650" y="365" text-anchor="middle" fill="#334155" font-size="11">Routes Voice &amp; Toolbar Commands</text>
+
+      <rect x="805" y="276" width="245" height="104" rx="8" fill="#fdf2f8" stroke="#db2777" stroke-width="1.8" />
+      <text x="927" y="298" text-anchor="middle" fill="#831843" font-size="13" font-weight="700">M5 · Cmd, Normalizer &amp; Glossary</text>
+      <text x="927" y="317" text-anchor="middle" fill="#334155" font-size="11">Pause-Only Cmds (No Voice Undo)</text>
+      <text x="927" y="333" text-anchor="middle" fill="#334155" font-size="11">Fractions, Ares/Cents, INR, Citations</text>
+      <text x="927" y="349" text-anchor="middle" fill="#334155" font-size="11">Stem-Safe Directional Aliases</text>
+      <text x="927" y="365" text-anchor="middle" fill="#334155" font-size="11">ML Unicode vs EN Script Tags</text>
+
+      <!-- STUDIO ROW 3: M7 & M6 -->
+      <rect x="245" y="438" width="350" height="114" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="1.8" />
+      <text x="420" y="460" text-anchor="middle" fill="#064e3b" font-size="13" font-weight="700">M7 · Config, Presets &amp; Backup Store</text>
+      <text x="420" y="479" text-anchor="middle" fill="#334155" font-size="11">Atomic Local JSON · Built-in Starters</text>
+      <text x="420" y="495" text-anchor="middle" fill="#334155" font-size="11">Normalized Dupe Keys · Power-Cut Recovery</text>
+      <text x="420" y="511" text-anchor="middle" fill="#334155" font-size="11">Manual Export/Import + I/O Error Guard</text>
+      <text x="420" y="527" text-anchor="middle" fill="#334155" font-size="11">Batch Conflict Merge (Update / Skip / Review)</text>
+
+      <rect x="680" y="438" width="370" height="114" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.8" />
+      <text x="865" y="460" text-anchor="middle" fill="#1e3a8a" font-size="13" font-weight="700">M6 · MS Word Focus Guard &amp; Bridge</text>
+      <text x="865" y="479" text-anchor="middle" fill="#334155" font-size="11">Locked Target Doc HWND · studio_hwnd Whitelist</text>
+      <text x="865" y="495" text-anchor="middle" fill="#334155" font-size="11">Dialog / 2nd-Doc / Read-Only / Selection Guard</text>
+      <text x="865" y="511" text-anchor="middle" fill="#334155" font-size="11">Single LastInsertionRef (+ Trailing Toolbar Punct)</text>
+      <text x="865" y="527" text-anchor="middle" fill="#334155" font-size="11">Unicode Font Fallback · Forward-Scoped Presets</text>
+
+      <!-- PRIVACY BANNER INSIDE STUDIO -->
+      <rect x="245" y="574" width="805" height="48" rx="6" fill="#fef2f2" stroke="#dc2626" stroke-width="1.4" />
+      <text x="647" y="595" text-anchor="middle" fill="#991b1b" font-size="12" font-weight="700">ZERO-DISK PRIVACY BOUNDARY</text>
+      <text x="647" y="612" text-anchor="middle" fill="#7f1d1d" font-size="11">Audio PCM, live dictated phrases, client names &amp; single LastInsertionRef stay strictly in volatile RAM — ZERO disk writes.</text>
+
+      <!-- EXTERNAL RIGHT: Optional Online ASR & Desktop MS Word -->
+      <rect x="1115" y="134" width="205" height="92" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.8" stroke-dasharray="6 4" />
+      <text x="1217" y="157" text-anchor="middle" fill="#92400e" font-size="12.5" font-weight="700">Optional Online ASR</text>
+      <text x="1217" y="176" text-anchor="middle" fill="#78350f" font-size="11">Strictly ₹0 &amp; No Accounts</text>
+      <text x="1217" y="192" text-anchor="middle" fill="#78350f" font-size="11">Privacy Warning Gated</text>
+      <text x="1217" y="208" text-anchor="middle" fill="#78350f" font-size="11">Omitted if Unreliable</text>
+
+      <rect x="1115" y="424" width="205" height="142" rx="8" fill="#eff6ff" stroke="#1e40af" stroke-width="2" />
+      <text x="1217" y="449" text-anchor="middle" fill="#1e3a8a" font-size="13" font-weight="700">Desktop MS Word</text>
+      <text x="1217" y="469" text-anchor="middle" fill="#334155" font-size="11">Locked Editable .docx</text>
+      <text x="1217" y="485" text-anchor="middle" fill="#334155" font-size="11">Mixed Unicode ML + EN</text>
+      <text x="1217" y="501" text-anchor="middle" fill="#334155" font-size="11">Margins / Spacing / Headings</text>
+      <text x="1217" y="517" text-anchor="middle" fill="#334155" font-size="11">Modal / Read-Only State</text>
+      <text x="1217" y="533" text-anchor="middle" fill="#334155" font-size="11">Ctrl+Z Fallback on Edits</text>
+
+      <!-- EXTERNAL BOTTOM: Local Disk + Legend/Milestones -->
+      <rect x="245" y="676" width="350" height="106" rx="8" fill="#f0fdf4" stroke="#15803d" stroke-width="1.8" />
+      <text x="420" y="700" text-anchor="middle" fill="#14532d" font-size="13" font-weight="700">Local Windows Filesystem</text>
+      <text x="420" y="720" text-anchor="middle" fill="#334155" font-size="11">Local Presets &amp; Glossary JSON (&lt; 1 MB)</text>
+      <text x="420" y="736" text-anchor="middle" fill="#334155" font-size="11">Manual legal-studio-backup.json (2nd PC transfer)</text>
+      <text x="420" y="754" text-anchor="middle" fill="#991b1b" font-size="11" font-weight="600">NEVER stores dictated text, client names, or audio</text>
+
+      <rect x="630" y="676" width="690" height="106" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+      <text x="648" y="698" fill="#0f172a" font-size="12" font-weight="700">LEGEND &amp; MILESTONES</text>
+      <line x1="648" y1="716" x2="682" y2="716" stroke="#1d4ed8" stroke-width="2.2" marker-end="url(#arrow-blue)" />
+      <text x="690" y="720" fill="#334155" font-size="11">Live RAM audio / phrase flow (~2–3s)</text>
+      <line x1="905" y1="716" x2="939" y2="716" stroke="#334155" stroke-width="2" marker-end="url(#arrow-slate)" />
+      <text x="947" y="720" fill="#334155" font-size="11">UI controls / toolbar commands</text>
+      <line x1="1135" y1="716" x2="1169" y2="716" stroke="#d97706" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arrow-amber)" />
+      <text x="1177" y="720" fill="#334155" font-size="11">Optional gated online</text>
+
+      <line x1="648" y1="738" x2="682" y2="738" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)" />
+      <text x="690" y="742" fill="#334155" font-size="11">Glossary / presets / JSON backup</text>
+      <line x1="905" y1="738" x2="939" y2="738" stroke="#dc2626" stroke-width="2" marker-end="url(#arrow-red)" />
+      <text x="947" y="742" fill="#334155" font-size="11">Focus, dialog, read-only &amp; unplug alerts</text>
+
+      <text x="648" y="766" fill="#0f172a" font-size="11"><tspan font-weight="700">M1:</tspan> Offline E2E Mixed Dictation, Word Safety &amp; Local Store   |   <tspan font-weight="700">M2:</tspan> Optional Online Fallback, 2nd-PC Backup &amp; 45-Min Soak</text>
+
+      <!-- DATA FLOW ARROWS -->
+      <!-- User -> M1 -->
+      <line x1="190" y1="180" x2="245" y2="180" stroke="#334155" stroke-width="2" marker-end="url(#arrow-slate)" />
+      <text x="217" y="172" text-anchor="middle" fill="#334155" font-size="10.5" font-weight="600">UI</text>
+
+      <!-- Mic -> M3 -->
+      <line x1="190" y1="328" x2="245" y2="328" stroke="#1d4ed8" stroke-width="2.2" marker-end="url(#arrow-blue)" />
+      <text x="217" y="320" text-anchor="middle" fill="#1d4ed8" font-size="10.5" font-weight="600">PCM</text>
+
+      <!-- M1 <-> M2 -->
+      <path d="M 555 226 L 555 276" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#arrow-slate)" />
+      <text x="518" y="255" text-anchor="middle" fill="#334155" font-size="10">Cmds / Styles</text>
+
+      <path d="M 580 276 L 580 226" fill="none" stroke="#dc2626" stroke-width="2" marker-end="url(#arrow-red)" />
+      <text x="625" y="255" text-anchor="middle" fill="#dc2626" font-size="10">Alerts / Status</text>
+
+      <!-- M3 -> M2 -->
+      <line x1="465" y1="328" x2="535" y2="328" stroke="#1d4ed8" stroke-width="2.2" marker-end="url(#arrow-blue)" />
+      <text x="513" y="318" text-anchor="middle" fill="#1d4ed8" font-size="9.5" font-weight="600">2-3s</text>
+
+      <!-- M2 -> M4 -->
+      <path d="M 730 276 L 730 180 L 805 180" fill="none" stroke="#1d4ed8" stroke-width="2.2" marker-end="url(#arrow-blue)" />
+      <text x="767" y="172" text-anchor="middle" fill="#1d4ed8" font-size="10" font-weight="600">Phrase PCM</text>
+
+      <!-- M4 <-> Optional Online ASR -->
+      <path d="M 1050 164 L 1115 164" fill="none" stroke="#d97706" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arrow-amber)" />
+      <path d="M 1115 196 L 1050 196" fill="none" stroke="#d97706" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arrow-amber)" />
+      <text x="1082" y="156" text-anchor="middle" fill="#b45309" font-size="9.5">Gated Audio</text>
+      <text x="1082" y="211" text-anchor="middle" fill="#b45309" font-size="9.5">Text/4s Fail</text>
+
+      <!-- M4 -> M5 -->
+      <line x1="927" y1="226" x2="927" y2="276" stroke="#1d4ed8" stroke-width="2.2" marker-end="url(#arrow-blue)" />
+      <text x="965" y="255" text-anchor="middle" fill="#1d4ed8" font-size="10" font-weight="600">Raw Text</text>
+
+      <!-- M5 -> M2 -->
+      <line x1="805" y1="328" x2="765" y2="328" stroke="#1d4ed8" stroke-width="2.2" marker-end="url(#arrow-blue)" />
+      <text x="785" y="318" text-anchor="middle" fill="#1d4ed8" font-size="9.5" font-weight="600">ML/EN</text>
+
+      <!-- M2 <-> M6 -->
+      <line x1="700" y1="380" x2="700" y2="438" stroke="#1d4ed8" stroke-width="2.2" marker-end="url(#arrow-blue)" />
+      <text x="658" y="427" text-anchor="middle" fill="#1d4ed8" font-size="10" font-weight="600">Insert / Undo</text>
+
+      <line x1="735" y1="438" x2="735" y2="380" stroke="#dc2626" stroke-width="2" marker-end="url(#arrow-red)" />
+      <text x="777" y="427" text-anchor="middle" fill="#dc2626" font-size="10">Pause Alerts</text>
+
+      <!-- M6 <-> Desktop MS Word -->
+      <line x1="1050" y1="472" x2="1115" y2="472" stroke="#1d4ed8" stroke-width="2.2" marker-end="url(#arrow-blue)" />
+      <text x="1082" y="464" text-anchor="middle" fill="#1d4ed8" font-size="9.5" font-weight="600">Unicode/Undo</text>
+
+      <line x1="1115" y1="514" x2="1050" y2="514" stroke="#dc2626" stroke-width="2" marker-end="url(#arrow-red)" />
+      <text x="1082" y="529" text-anchor="middle" fill="#dc2626" font-size="9.5">Focus/Modal</text>
+
+      <!-- M1 <-> M7 (cleanly routed in 70px gutter at x=482) -->
+      <path d="M 482 226 L 482 438" fill="none" stroke="#f8fafc" stroke-width="6" />
+      <path d="M 482 226 L 482 438" fill="none" stroke="#059669" stroke-width="2" marker-start="url(#arrow-green)" marker-end="url(#arrow-green)" />
+      <rect x="438" y="394" width="88" height="16" rx="3" fill="#f8fafc" />
+      <text x="482" y="406" text-anchor="middle" fill="#065f46" font-size="9.5" font-weight="600">Presets/Backup</text>
+
+      <!-- M7 -> M5 (Glossary Rules) & M7 -> M4 (Bias Vocabulary) routed cleanly in y=396 & x=785 gutters (never crossing M2) -->
+      <path d="M 595 454 L 615 454 L 615 396 L 880 396 L 880 380" fill="none" stroke="#f8fafc" stroke-width="5" />
+      <path d="M 595 454 L 615 454 L 615 396 L 880 396 L 880 380" fill="none" stroke="#059669" stroke-width="1.8" marker-end="url(#arrow-green)" />
+      <rect x="795" y="387" width="78" height="15" rx="3" fill="#f8fafc" />
+      <text x="834" y="398" text-anchor="middle" fill="#065f46" font-size="9.5" font-weight="600">Glossary Rules</text>
+
+      <path d="M 785 396 L 785 244 L 845 244 L 845 226" fill="none" stroke="#f8fafc" stroke-width="5" />
+      <path d="M 785 396 L 785 244 L 845 244 L 845 226" fill="none" stroke="#059669" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrow-green)" />
+      <rect x="796" y="236" width="54" height="14" rx="3" fill="#f8fafc" />
+      <text x="823" y="246" text-anchor="middle" fill="#065f46" font-size="9.5">Bias List</text>
+
+      <!-- M7 <-> Local Disk -->
+      <line x1="405" y1="552" x2="405" y2="676" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)" />
+      <line x1="435" y1="676" x2="435" y2="552" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)" />
+      <rect x="328" y="646" width="184" height="16" rx="3" fill="#ffffff" />
+      <text x="420" y="658" text-anchor="middle" fill="#065f46" font-size="10" font-weight="600">Atomic JSON (Presets &amp; Glossary Only)</text>
+    </svg>
+  </div>
+</body>
+</html>
