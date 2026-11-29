@@ -1,0 +1,244 @@
+[
+  {
+    "id": "builtin-term-crpc",
+    "canonical": "CrPC",
+    "spoken_variants": [
+      "C R P C",
+      "സി ആർ പി സി",
+      "സി.ആർ.പി.സി."
+    ],
+    "script": "en",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-ipc",
+    "canonical": "IPC",
+    "spoken_variants": [
+      "I P C",
+      "ഐ പി സി",
+      "ഐ.പി.സി."
+    ],
+    "script": "en",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-bns",
+    "canonical": "BNS",
+    "spoken_variants": [
+      "B N S",
+      "ബി എൻ എസ്"
+    ],
+    "script": "en",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-bnss",
+    "canonical": "BNSS",
+    "spoken_variants": [
+      "B N S S",
+      "ബി എൻ എസ് എസ്"
+    ],
+    "script": "en",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-cpc",
+    "canonical": "CPC",
+    "spoken_variants": [
+      "C P C",
+      "സി പി സി",
+      "സി.പി.സി."
+    ],
+    "script": "en",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-ia",
+    "canonical": "I.A.",
+    "spoken_variants": [
+      "I A",
+      "ഐ എ",
+      "ഐ.എ."
+    ],
+    "script": "en",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-os",
+    "canonical": "O.S.",
+    "spoken_variants": [
+      "O S",
+      "ഒ എസ്",
+      "ഒ.എസ്."
+    ],
+    "script": "en",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-wpc",
+    "canonical": "W.P.(C)",
+    "spoken_variants": [
+      "W P C",
+      "ഡബ്ല്യു പി സി"
+    ],
+    "script": "en",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-writ-petition",
+    "canonical": "Writ Petition",
+    "spoken_variants": [
+      "rit petition",
+      "റിട്ട് പെറ്റീഷൻ"
+    ],
+    "script": "en",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-affidavit",
+    "canonical": "Affidavit",
+    "spoken_variants": [
+      "affidavid",
+      "അഫിഡവിറ്റ്"
+    ],
+    "script": "en",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-interim-stay",
+    "canonical": "Interim Stay",
+    "spoken_variants": [
+      "interim state",
+      "ഇന്ററിം സ്റ്റേ"
+    ],
+    "script": "en",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-petitioner",
+    "canonical": "Petitioner",
+    "spoken_variants": [
+      "petishioner",
+      "പെറ്റീഷണർ"
+    ],
+    "script": "en",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-respondent",
+    "canonical": "Respondent",
+    "spoken_variants": [
+      "respondant",
+      "റെസ്പോണ്ടന്റ്"
+    ],
+    "script": "en",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-plaintiff",
+    "canonical": "Plaintiff",
+    "spoken_variants": [
+      "plaintif",
+      "പ്ലെയിന്റിഫ്"
+    ],
+    "script": "en",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-defendant",
+    "canonical": "Defendant",
+    "spoken_variants": [
+      "defendent",
+      "ഡിഫൻഡന്റ്"
+    ],
+    "script": "en",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-section",
+    "canonical": "Section",
+    "spoken_variants": [
+      "സെക്ഷൻ"
+    ],
+    "script": "en",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-harji",
+    "canonical": "ഹർജി",
+    "spoken_variants": [
+      "ഹർജ്ജി",
+      "harji"
+    ],
+    "script": "ml",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-vakalath",
+    "canonical": "വക്കാലത്ത്",
+    "spoken_variants": [
+      "വക്കാലത്",
+      "vakalath",
+      "vakalathnama"
+    ],
+    "script": "ml",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-vaadi",
+    "canonical": "വാദി",
+    "spoken_variants": [
+      "vaadi"
+    ],
+    "script": "ml",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-prathivadi",
+    "canonical": "പ്രതിവാദി",
+    "spoken_variants": [
+      "പ്രതി വാദി",
+      "prathivadi"
+    ],
+    "script": "ml",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-harjikkaran",
+    "canonical": "ഹർജിക്കാരൻ",
+    "spoken_variants": [
+      "ഹർജ്ജിക്കാരൻ",
+      "harjikkaran"
+    ],
+    "script": "ml",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-kodathi",
+    "canonical": "കോടതി",
+    "spoken_variants": [
+      "kodathi"
+    ],
+    "script": "ml",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-bahumanappetta",
+    "canonical": "ബഹുമാനപ്പെട്ട",
+    "spoken_variants": [
+      "ബഹുമാനപെട്ട",
+      "bahumanappetta"
+    ],
+    "script": "ml",
+    "is_builtin": true
+  },
+  {
+    "id": "builtin-term-samarpikkunna",
+    "canonical": "സമർപ്പിക്കുന്ന",
+    "spoken_variants": [
+      "samarpikkunna"
+    ],
+    "script": "ml",
+    "is_builtin": true
+  }
+]

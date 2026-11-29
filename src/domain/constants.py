@@ -1,0 +1,43 @@
+"""Shared non-secret domain constants (zero magic numbers outside this module)."""
+
+# App identity & UI badges
+APP_NAME = "MalayalamLegalDictation"
+APP_DISPLAY_NAME = "Malayalam Legal Dictation Studio"
+OFFLINE_BADGE_TEXT = "Offline · Local CPU"
+
+# Audio & VAD parameters (16 kHz mono float32 RAM PCM)
+AUDIO_SAMPLE_RATE_HZ = 16_000
+VAD_FRAME_SAMPLES = 512
+VAD_SPEECH_PROB_THRESHOLD = 0.50
+VAD_DIP_PROB_THRESHOLD = 0.35
+PRE_ROLL_MS = 250
+PAUSE_ISOLATION_PRE_MS = 350
+PAUSE_ISOLATION_POST_MS = 400
+PAUSE_ISOLATION_MAX_SPEECH_MS = 1800
+PHRASE_SOFT_SPLIT_MS = 2800
+PHRASE_HARD_SPLIT_MIN_MS = 4500
+PHRASE_HARD_SPLIT_MAX_MS = 5500
+MIC_ALIVE_POLL_MS = 500
+
+# Coordinator queue & guard cadence
+CHUNK_QUEUE_MAX_SIZE = 3
+WORD_GUARD_POLL_MS = 150
+CPU_LAG_CLEAR_LATENCY_MS = 3200
+CPU_LAG_CLEAR_QUEUE_DEPTH = 1
+
+# Offline ASR & biasing
+ASR_MAX_HOTWORDS = 60
+DEFAULT_CPU_THREADS = 4
+
+# Typography & preset defaults
+DEFAULT_MALAYALAM_FONT = "Noto Sans Malayalam"
+FALLBACK_MALAYALAM_FONT = "Nirmala UI"
+DEFAULT_ENGLISH_FONT = "Times New Roman"
+FALLBACK_ENGLISH_FONT = "Calibri"
+DEFAULT_FONT_SIZE_PT = 12.0
+DEFAULT_ACTIVE_PRESET_ID = "builtin-legal-petition"
+
+# Backup & Unicode constants
+BACKUP_SCHEMA_VERSION = 1
+MALAYALAM_UNICODE_START = 0x0D00
+MALAYALAM_UNICODE_END = 0x0D7F

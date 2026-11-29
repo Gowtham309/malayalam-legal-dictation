@@ -26,15 +26,15 @@ Frozen: pyproject.toml, uv.lock, .env.example, .secrets.baseline, .gitattributes
 ### T-01 · Foundation domain contracts, starter defaults, check gate & launchable Studio shell
 - Owner: backend-coder, frontend-coder
 - Depends on: —
-- Files: pyproject.toml, uv.lock, .env.example, .secrets.baseline, .gitattributes, scripts/check.sh, src/__init__.py, src/domain/*, assets/defaults/*, src/ui/__init__.py, src/ui/theme.py, src/ui/win32_style.py, src/ui/studio_window.py, src/ui/widgets/__init__.py, src/ui/dialogs/__init__.py, src/app/__init__.py, src/app/main.py, tests/conftest.py, tests/domain/*, tests/ui/test_studio_shell.py
+- Files: pyproject.toml, uv.lock, .env.example, .secrets.baseline, .gitattributes, scripts/check.sh, src/__init__.py, src/domain/*, assets/defaults/*, src/ui/__init__.py, src/ui/theme.py, src/ui/win32_style.py, src/ui/studio_window.py, src/ui/widgets/__init__.py, src/ui/widgets/formatting_bar.py, src/ui/widgets/session_bar.py, src/ui/widgets/toolbar_panel.py, src/ui/dialogs/__init__.py, src/app/__init__.py, src/app/main.py, tests/conftest.py, tests/fakes_pipeline.py, tests/fakes_studio.py, tests/domain/*, tests/ui/test_studio_shell.py
 - Context: SPEC US-01..US-05, §6, §10, §13 · LLD §0, §1, §2, §9 · files: docs/CONVENTIONS.md, assets/defaults/*
-- Status: Backlog
+- Status: Done
 - Acceptance criteria:
-  - [ ] `pyproject.toml`, `uv.lock`, `src/domain/` (`enums.py`, `models.py`, `errors.py`, `ports.py`, `constants.py`), `assets/defaults/` (`Legal Petition`, `Affidavit`, `Court Notice` + starter bilingual legal terms & directional aliases), and `tests/conftest.py` fakes match LLD §0–§1 exact signatures with zero I/O in `src/domain/`.
-  - [ ] `.env.example` documents every `MLDS_*` setting read by `AppEnvSettings`, `.secrets.baseline` has zero unbaselined secrets, `.gitattributes` enforces LF on `*.sh`, and Windows-safe `scripts/check.sh` passes `ruff`, `mypy --strict`, `radon`, `lint-imports`, `detect-secrets`, and `pytest` `(G-04)`.
-  - [ ] Running `uv run python -m src.app.main` (and `tests/ui/test_studio_shell.py` under `QT_QPA_PLATFORM=offscreen`) launches `StudioMainWindow` showing the compact Studio shell, static `"Offline · Local CPU"` badge (zero online/login controls), `WS_EX_NOACTIVATE` styling helper, and `get_whitelisted_hwnds()`.
-  - [ ] Domain model unit tests confirm Pydantic `extra="forbid"`, `frozen=True` contracts, `AudioChunk`, and `LastInsertionRef` invariants.
-- Result: —
+  - [x] `pyproject.toml`, `uv.lock`, `src/domain/` (`enums.py`, `models.py`, `errors.py`, `ports.py`, `constants.py`), `assets/defaults/` (`Legal Petition`, `Affidavit`, `Court Notice` + starter bilingual legal terms & directional aliases), and `tests/conftest.py` fakes match LLD §0–§1 exact signatures with zero I/O in `src/domain/`.
+  - [x] `.env.example` documents every `MLDS_*` setting read by `AppEnvSettings`, `.secrets.baseline` has zero unbaselined secrets, `.gitattributes` enforces LF on `*.sh`, and Windows-safe `scripts/check.sh` passes `ruff`, `mypy --strict`, `radon`, `lint-imports`, `detect-secrets`, and `pytest` `(G-04)`.
+  - [x] Running `uv run python -m src.app.main` (and `tests/ui/test_studio_shell.py` under `QT_QPA_PLATFORM=offscreen`) launches `StudioMainWindow` showing the compact Studio shell, static `"Offline · Local CPU"` badge (zero online/login controls), `WS_EX_NOACTIVATE` styling helper, and `get_whitelisted_hwnds()`.
+  - [x] Domain model unit tests confirm Pydantic `extra="forbid"`, `frozen=True` contracts, `AudioChunk`, and `LastInsertionRef` invariants.
+- Result: ✅ 4/4 goals · 27/27 tests (97.94% cov) · 0 major, 5 minor · Cost: not tracked on Antigravity
 
 ### T-02 · Live microphone capture, silence gating, pause isolation & unplug detection
 - Owner: backend-coder

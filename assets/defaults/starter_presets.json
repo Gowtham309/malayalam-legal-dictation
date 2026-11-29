@@ -1,0 +1,65 @@
+[
+  {
+    "id": "builtin-legal-petition",
+    "name": "Legal Petition",
+    "is_builtin": true,
+    "formatting": {
+      "malayalam_font": "Noto Sans Malayalam",
+      "english_font": "Times New Roman",
+      "font_size_pt": 12.0,
+      "bold": false,
+      "italic": false,
+      "underline": false,
+      "alignment": "justify",
+      "heading_mode": false
+    },
+    "margin_left_in": 1.5,
+    "margin_right_in": 1.0,
+    "margin_top_in": 1.0,
+    "margin_bottom_in": 1.0,
+    "line_spacing": 1.5,
+    "heading_numbering_enabled": true
+  },
+  {
+    "id": "builtin-affidavit",
+    "name": "Affidavit",
+    "is_builtin": true,
+    "formatting": {
+      "malayalam_font": "Noto Sans Malayalam",
+      "english_font": "Times New Roman",
+      "font_size_pt": 12.0,
+      "bold": false,
+      "italic": false,
+      "underline": false,
+      "alignment": "justify",
+      "heading_mode": false
+    },
+    "margin_left_in": 1.5,
+    "margin_right_in": 1.0,
+    "margin_top_in": 1.25,
+    "margin_bottom_in": 1.0,
+    "line_spacing": 2.0,
+    "heading_numbering_enabled": true
+  },
+  {
+    "id": "builtin-court-notice",
+    "name": "Court Notice",
+    "is_builtin": true,
+    "formatting": {
+      "malayalam_font": "Noto Sans Malayalam",
+      "english_font": "Times New Roman",
+      "font_size_pt": 12.0,
+      "bold": false,
+      "italic": false,
+      "underline": false,
+      "alignment": "left",
+      "heading_mode": false
+    },
+    "margin_left_in": 1.0,
+    "margin_right_in": 1.0,
+    "margin_top_in": 1.0,
+    "margin_bottom_in": 1.0,
+    "line_spacing": 1.5,
+    "heading_numbering_enabled": false
+  }
+]

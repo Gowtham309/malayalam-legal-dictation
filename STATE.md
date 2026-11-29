@@ -14,10 +14,10 @@
 | Runners | off |
 | Owner mode | developer |
 | Size | medium · signals: AI/ML, external services · 5 stories |
-| Milestone | M1 · Offline End-to-End Live Dictation, Word Safety & Local Data Foundation (0/8 tasks) |
-| Next step | T-01 · backend-coder, frontend-coder · implement |
+| Milestone | M1 · Offline End-to-End Live Dictation, Word Safety & Local Data Foundation (1/8 tasks) |
+| Next step | T-02, T-03, T-04 · backend-coder · implement |
 | Started | 2026-11-29 17:43 +05:30 · Budget 0 |
-| Last updated | 2026-11-29 22:34 +05:30 |
+| Last updated | 2026-11-30 00:11 +05:30 |
 
 ## Config
 - Owner: Gowtham
@@ -54,12 +54,19 @@ Minor review findings shown on cards and not fixed yet. At handover every one of
 fixed; any left needs the owner's waiver.
 | Task | Where | Fix | Size |
 |---|---|---|---|
+| T-01 | `src/ui/studio_window.py:106-107` | Apply `SessionState.IDLE` before formatting/warnings so initial warning isn't cleared | ≈2 min |
+| T-01 | `src/ui/widgets/formatting_bar.py:121-126` | Add exclusive `QButtonGroup` to alignment buttons | ≈3 min |
+| T-01 | `src/app/main.py:162-177` | Import `StudioMainWindow` directly instead of catching `ModuleNotFoundError` | ≈3 min |
+| T-01 | `src/app/main.py:152` | Validate JSON array elements without `# type: ignore[valid-type]` | ≈2 min |
+| T-01 | `src/ui/widgets/formatting_bar.py:138,250` | Format `font_size_pt` with `:g` instead of `int()` | ≈1 min |
 
 ## Context additions
 Context gaps agents reported (`Context gap:` in a REPORT). The Orchestrator adds these to the
 `Read:` field for that role on top of the per-role defaults in brief-template.md.
 | Role | Also read | Why (from gap report) |
 |---|---|---|
+| frontend-coder | `src/domain/constants.py` | UI labels (`OFFLINE_BADGE_TEXT`, `APP_DISPLAY_NAME`, default fonts) |
+| reviewer | `pyproject.toml`, `.env.example`, `.gitattributes`, `.secrets.baseline`, `scripts/check.sh` | Needed for config/secret gate verification |
 
 ## Notes for the next session
 -

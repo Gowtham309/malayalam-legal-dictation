@@ -1,0 +1,260 @@
+"""Studio visual theme tokens, QSS stylesheet, and themed widget primitives."""
+
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFontDatabase
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+STUDIO_QSS = """
+QMainWindow, QWidget#studio_central {
+    background-color: #eef1f5;
+    color: #111827;
+    font-family: "Segoe UI", "Noto Sans Malayalam", "Nirmala UI", sans-serif;
+    font-size: 12px;
+}
+QFrame#studio_header, QFrame#studio_panel {
+    background-color: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+}
+QLabel#app_title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #0f172a;
+}
+QLabel#app_subtitle, QLabel#panel_subtitle, QLabel#muted_note {
+    font-size: 11px;
+    color: #475569;
+}
+QLabel#panel_title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #0f172a;
+    text-transform: uppercase;
+}
+QFrame#panel_divider {
+    background-color: #e2e8f0;
+    max-height: 1px;
+    min-height: 1px;
+}
+QLabel[badge="true"] {
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    border: 1px solid #94a3b8;
+    background-color: #f8fafc;
+    color: #0f172a;
+}
+QLabel[badge="true"][variant="solid"] {
+    background-color: #1e293b;
+    border-color: #0f172a;
+    color: #ffffff;
+}
+QLabel[badge="true"][variant="offline"] {
+    background-color: #ecfdf5;
+    border-color: #059669;
+    color: #065f46;
+}
+QLabel[badge="true"][variant="listening"] {
+    background-color: #dbeafe;
+    border-color: #2563eb;
+    color: #1e3a8a;
+}
+QLabel[badge="true"][variant="warning"] {
+    background-color: #fef3c7;
+    border-color: #d97706;
+    color: #92400e;
+}
+QLabel[badge="true"][variant="error"] {
+    background-color: #fee2e2;
+    border-color: #dc2626;
+    color: #991b1b;
+}
+QLabel#safety_banner {
+    padding: 6px 10px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid #94a3b8;
+    background-color: #f1f5f9;
+    color: #0f172a;
+}
+QLabel#safety_banner[variant="info"] {
+    background-color: #eff6ff;
+    border-color: #3b82f6;
+    color: #1e40af;
+}
+QLabel#safety_banner[variant="warning"] {
+    background-color: #fffbeb;
+    border-color: #d97706;
+    color: #92400e;
+}
+QLabel#safety_banner[variant="error"] {
+    background-color: #fef2f2;
+    border-color: #dc2626;
+    color: #991b1b;
+}
+QPushButton {
+    background-color: #ffffff;
+    color: #111827;
+    border: 1px solid #94a3b8;
+    border-radius: 4px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton:hover:enabled {
+    background-color: #f1f5f9;
+    border-color: #475569;
+}
+QPushButton[variant="primary"] {
+    background-color: #0f172a;
+    color: #ffffff;
+    border-color: #0f172a;
+}
+QPushButton[variant="primary"]:hover:enabled {
+    background-color: #1e293b;
+}
+QPushButton[variant="primary"]:disabled {
+    background-color: #cbd5e1;
+    color: #64748b;
+    border-color: #cbd5e1;
+}
+QPushButton[variant="secondary"] {
+    background-color: #e2e8f0;
+    color: #0f172a;
+    border-color: #94a3b8;
+}
+QPushButton:disabled, QPushButton[variant="secondary"]:disabled {
+    background-color: #f1f5f9;
+    color: #94a3b8;
+    border-color: #cbd5e1;
+}
+QPushButton:checked {
+    background-color: #1e293b;
+    color: #ffffff;
+    border-color: #0f172a;
+}
+QComboBox {
+    background-color: #ffffff;
+    color: #111827;
+    border: 1px solid #94a3b8;
+    border-radius: 4px;
+    padding: 4px 8px;
+    min-height: 24px;
+}
+QProgressBar#mic_level_bar {
+    border: 1px solid #94a3b8;
+    border-radius: 4px;
+    background-color: #f8fafc;
+    height: 12px;
+    text-align: center;
+}
+QProgressBar#mic_level_bar::chunk {
+    background-color: #0f766e;
+    border-radius: 3px;
+}
+QFrame#summary_box {
+    background-color: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+}
+"""
+
+
+_FALLBACK_WIN_FONTS: tuple[str, ...] = (
+    "segoeui.ttf",
+    "segoeuib.ttf",
+    "Nirmala.ttc",
+    "NirmalaB.ttf",
+)
+
+
+def _ensure_offscreen_fonts() -> None:
+    if sys.platform != "win32" or QFontDatabase.families():
+        return
+    fonts_dir = Path("C:/Windows/Fonts")
+    for name in _FALLBACK_WIN_FONTS:
+        candidate = fonts_dir / name
+        if candidate.is_file():
+            QFontDatabase.addApplicationFont(str(candidate))
+
+
+def apply_studio_theme(widget: QWidget) -> None:
+    """Apply the compact high-contrast Studio QSS stylesheet to a widget."""
+    _ensure_offscreen_fonts()
+    widget.setStyleSheet(STUDIO_QSS)
+
+
+def repolish_widget(widget: QWidget) -> None:
+    """Refresh QSS styling after dynamic property updates."""
+    style = widget.style()
+    if style is not None:
+        style.unpolish(widget)
+        style.polish(widget)
+
+
+def set_variant(widget: QWidget, variant: str) -> None:
+    """Set dynamic QSS variant property and refresh widget appearance."""
+    widget.setProperty("variant", variant)
+    repolish_widget(widget)
+
+
+def make_badge(text: str, object_name: str, variant: str = "outline") -> QLabel:
+    """Create a compact status badge QLabel."""
+    label = QLabel(text)
+    label.setObjectName(object_name)
+    label.setProperty("badge", True)
+    label.setProperty("variant", variant)
+    return label
+
+
+def make_button(
+    text: str,
+    object_name: str = "",
+    variant: str = "default",
+    checkable: bool = False,
+) -> QPushButton:
+    """Create a themed non-focus-stealing push button."""
+    button = QPushButton(text)
+    if object_name:
+        button.setObjectName(object_name)
+    button.setProperty("variant", variant)
+    button.setCheckable(checkable)
+    button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    return button
+
+
+def init_panel(frame: QFrame, title: str, subtitle: str = "") -> QVBoxLayout:
+    """Initialize a titled card QFrame and return its body layout."""
+    frame.setObjectName("studio_panel")
+    layout = QVBoxLayout(frame)
+    layout.setContentsMargins(10, 8, 10, 10)
+    layout.setSpacing(8)
+
+    header = QHBoxLayout()
+    header.setSpacing(6)
+    title_label = QLabel(title)
+    title_label.setObjectName("panel_title")
+    header.addWidget(title_label)
+    header.addStretch(1)
+    if subtitle:
+        sub_label = QLabel(subtitle)
+        sub_label.setObjectName("panel_subtitle")
+        header.addWidget(sub_label)
+    layout.addLayout(header)
+
+    divider = QFrame()
+    divider.setObjectName("panel_divider")
+    layout.addWidget(divider)
+    return layout
