@@ -14,10 +14,10 @@
 | Runners | off |
 | Owner mode | developer |
 | Size | medium · signals: AI/ML, external services · 5 stories |
-| Milestone | M1 · Offline End-to-End Live Dictation, Word Safety & Local Data Foundation (1/8 tasks) |
-| Next step | T-02, T-03, T-04 · backend-coder · implement |
+| Milestone | M1 · Offline End-to-End Live Dictation, Word Safety & Local Data Foundation (2/8 tasks) |
+| Next step | T-02, T-04 · fix · T-05 · implement-backend |
 | Started | 2026-11-29 17:43 +05:30 · Budget 0 |
-| Last updated | 2026-11-30 00:11 +05:30 |
+| Last updated | 2026-11-30 14:18 +05:30 |
 
 ## Config
 - Owner: Gowtham
@@ -59,6 +59,13 @@ fixed; any left needs the owner's waiver.
 | T-01 | `src/app/main.py:162-177` | Import `StudioMainWindow` directly instead of catching `ModuleNotFoundError` | ≈3 min |
 | T-01 | `src/app/main.py:152` | Validate JSON array elements without `# type: ignore[valid-type]` | ≈2 min |
 | T-01 | `src/ui/widgets/formatting_bar.py:138,250` | Format `font_size_pt` with `:g` instead of `int()` | ≈1 min |
+| T-03 | `src/asr/whisper_engine.py:71-85` | Catch `OSError` in local dir validation and raise `ModelLoadError` | ≈2 min |
+| T-03 | `src/asr/whisper_engine.py:137-227` | Extract `_decode_segments` so `load_profile`/`transcribe` stay `<=40` lines | ≈2 min |
+| T-03 | `src/asr/whisper_engine.py:152-168` | Release prior `_model` after dir validation before loading new profile | ≈2 min |
+| T-03 | `src/asr/whisper_engine.py:182` | Return exact `(hotwords, count)` from `_select_hotwords` | ≈1 min |
+| T-03 | `src/asr/whisper_engine.py:187,200` | Snapshot `_model` & `_active_spec` locally in `transcribe` | ≈1 min |
+| T-03 | `src/asr/whisper_engine.py:221-225` | Drop `duration_ms` from debug log (log `latency_ms` & `seq_id` only) | ≈1 min |
+| T-03 | `scripts/fetch_models.py:66,90` | Add clean error handling in `download_model` & derive choices from enum | ≈2 min |
 
 ## Context additions
 Context gaps agents reported (`Context gap:` in a REPORT). The Orchestrator adds these to the

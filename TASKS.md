@@ -41,7 +41,7 @@ Frozen: pyproject.toml, uv.lock, .env.example, .secrets.baseline, .gitattributes
 - Depends on: T-01
 - Files: src/audio/*, tests/audio/*
 - Context: SPEC US-01, US-02 · LLD §1, §4 · files: docs/CONVENTIONS.md, src/domain/*, src/audio/*, tests/conftest.py, tests/audio/*
-- Status: Backlog
+- Status: In progress
 - Acceptance criteria:
   - [ ] `SoundDeviceAudioSource` captures 16 kHz mono `float32` PCM strictly in RAM (zero audio files written to disk), emits live RMS levels (`on_level`), and translates missing mic or permission denial into plain-word `MicUnavailableError` alerts without crashing `(G-01)`.
   - [ ] `VadSegmenter` noise-gates extended silence (40s quiet input retains only a 250 ms pre-roll circular buffer and emits 0 chunks) and detects mid-session unplug via `PortAudioError` / `check_device_alive()` raising `MicDisconnectedError` `(S-06)`.
@@ -54,20 +54,20 @@ Frozen: pyproject.toml, uv.lock, .env.example, .secrets.baseline, .gitattributes
 - Depends on: T-01
 - Files: src/asr/*, scripts/fetch_models.py, tests/asr/*
 - Context: SPEC US-01, US-03 · LLD §0.1, §0.5, §1, §5 · files: docs/CONVENTIONS.md, src/domain/*, src/asr/*, scripts/fetch_models.py, assets/defaults/starter_glossary.json, tests/conftest.py, tests/asr/*
-- Status: Backlog
+- Status: Done
 - Acceptance criteria:
-  - [ ] `OfflineWhisperEngine` initializes `faster-whisper` (`ctranslate2` `int8`) strictly with `local_files_only=True`, makes zero outbound network calls even when network is disabled, writes zero audio/text to disk, and surfaces plain-word `ModelLoadError` alerts (no crash) if local model files are missing/corrupt `(S-10) (S-12) (G-01) (G-L1) (G-M3)`.
-  - [ ] `profile_catalog.py` records and pins `BALANCED` (`large-v3-turbo-ct2`, `int8`, `beam_size=1`) and `FAST_LOW_RAM` (`small`, `int8`, `beam_size=2`) model identifiers plus versioned Malayalam+English legal `initial_prompt`, verified by unit tests reading the pinned config `(G-M2)`.
-  - [ ] `update_bias(glossary)` injects up to 60 top canonical glossary terms into `hotwords` and transcribes in-RAM `AudioChunk` PCM with `language="ml"`, `vad_filter=False`, and `condition_on_previous_text=False` `(S-01)`.
-  - [ ] `scripts/fetch_models.py` supports build-time local model fetch (`--dry-run` tested), and a deterministic eval benchmark test in `tests/asr/` measures mixed Malayalam+English legal quality and latency on a fixed eval fixture set against the baseline `(G-M1)`.
-- Result: —
+  - [x] `OfflineWhisperEngine` initializes `faster-whisper` (`ctranslate2` `int8`) strictly with `local_files_only=True`, makes zero outbound network calls even when network is disabled, writes zero audio/text to disk, and surfaces plain-word `ModelLoadError` alerts (no crash) if local model files are missing/corrupt `(S-10) (S-12) (G-01) (G-L1) (G-M3)`.
+  - [x] `profile_catalog.py` records and pins `BALANCED` (`large-v3-turbo-ct2`, `int8`, `beam_size=1`) and `FAST_LOW_RAM` (`small`, `int8`, `beam_size=2`) model identifiers plus versioned Malayalam+English legal `initial_prompt`, verified by unit tests reading the pinned config `(G-M2)`.
+  - [x] `update_bias(glossary)` injects up to 60 top canonical glossary terms into `hotwords` and transcribes in-RAM `AudioChunk` PCM with `language="ml"`, `vad_filter=False`, and `condition_on_previous_text=False` `(S-01)`.
+  - [x] `scripts/fetch_models.py` supports build-time local model fetch (`--dry-run` tested), and a deterministic eval benchmark test in `tests/asr/` measures mixed Malayalam+English legal quality and latency on a fixed eval fixture set against the baseline `(G-M1)`.
+- Result: ✅ 4/4 goals · 25/25 new ASR tests (98% cov) · 0 major, 7 minor · Cost: not tracked on Antigravity
 
 ### T-04 · Pause-delimited commands, legal text normalizer & stem-safe glossary processor
 - Owner: backend-coder
 - Depends on: T-01
 - Files: src/nlp/*, tests/nlp/*
 - Context: SPEC US-01, US-02, US-05 · LLD §1, §6 · files: docs/CONVENTIONS.md, src/domain/*, src/nlp/*, assets/defaults/starter_glossary.json, tests/conftest.py, tests/nlp/*
-- Status: Backlog
+- Status: In progress
 - Acceptance criteria:
   - [ ] Normalizes text to Unicode `NFC` (`U+0D00–U+0D7F`), matches all 11 starter English & Malayalam punctuation/break/heading commands only when `is_pause_isolated=True`, keeps `"limitation period"` and `"notice period"` literal, and never matches/triggers Undo on spoken `"undo"` `(S-01) (S-03) (S-05)`.
   - [ ] Deterministically formats legal numbers, fractions (`1/4`), decimal land units (`2.75 cents`, `1.11 Ares`), Indian Rupee values (`₹ 2,50,000/-`), dates (`15/08/2026`), survey IDs (`412/3A-1`), and case citations (`O.S. No. 142/2026`), and tags spans as `ScriptKind.MALAYALAM` or `ScriptKind.ENGLISH` `(S-01) (S-05)`.
@@ -79,7 +79,7 @@ Frozen: pyproject.toml, uv.lock, .env.example, .secrets.baseline, .gitattributes
 - Depends on: T-01
 - Files: src/word/*, src/ui/widgets/toolbar_panel.py, src/ui/widgets/formatting_bar.py, tests/word/*, tests/ui/test_toolbar_formatting.py
 - Context: SPEC US-02, US-04 · LLD §1, §2, §7 · files: docs/CONVENTIONS.md, src/domain/*, src/word/*, src/ui/widgets/toolbar_panel.py, src/ui/widgets/formatting_bar.py, tests/conftest.py, tests/word/*, tests/ui/test_toolbar_formatting.py
-- Status: Backlog
+- Status: In progress
 - Acceptance criteria:
   - [ ] `WordComBridge` locks one editable `.docx` window (`target_doc_id`) and `Win32FocusGuard` immediately returns a `PauseReason` (typing 0 stray characters) on third-party focus, secondary Word doc switch, Word close, modal dialogs (`IsWindowEnabled` / `#32770` / `RPC_E_CALL_REJECTED`), Read-Only/Protected View docs, or non-empty selections—while whitelisting `studio_hwnd` and Qt popups so Studio toolbar/dropdown clicks stay `LISTENING` `(S-02) (S-04) (S-08) (G-01)`.
   - [ ] Types mixed Unicode spans using `Font.NameBi`/`SizeBi`/`BoldBi` (Malayalam) and `Name`/`Size`/`Bold` (English), falls back cleanly when `"Meera"` or `"Rachana"` is uninstalled (`Noto Sans Malayalam` → `Nirmala UI`; `Times New Roman` → `Calibri`) with a plain-word non-blocking warning, and alerts without discarding settings if zero Word docs are open `(S-01) (S-08) (G-01)`.
