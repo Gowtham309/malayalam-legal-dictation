@@ -14,10 +14,10 @@
 | Runners | off |
 | Owner mode | developer |
 | Size | medium · signals: AI/ML, external services · 5 stories |
-| Milestone | M1 · Offline End-to-End Live Dictation, Word Safety & Local Data Foundation (2/8 tasks) |
-| Next step | T-02, T-04 · fix · T-05 · implement-backend |
+| Milestone | M1 · Offline End-to-End Live Dictation, Word Safety & Local Data Foundation (4/8 tasks) |
+| Next step | T-05 · card · T-06 · implement-frontend · T-07 · implement-backend |
 | Started | 2026-11-29 17:43 +05:30 · Budget 0 |
-| Last updated | 2026-11-30 14:18 +05:30 |
+| Last updated | 2026-11-30 14:40 +05:30 |
 
 ## Config
 - Owner: Gowtham
@@ -66,6 +66,14 @@ fixed; any left needs the owner's waiver.
 | T-03 | `src/asr/whisper_engine.py:187,200` | Snapshot `_model` & `_active_spec` locally in `transcribe` | ≈1 min |
 | T-03 | `src/asr/whisper_engine.py:221-225` | Drop `duration_ms` from debug log (log `latency_ms` & `seq_id` only) | ≈1 min |
 | T-03 | `scripts/fetch_models.py:66,90` | Add clean error handling in `download_model` & derive choices from enum | ≈2 min |
+| T-02 | `src/audio/vad_segmenter.py:248-252` | Track actual trailing non-speech frames in `_emit_hard_split` | ≈5 min |
+| T-02 | `src/audio/vad_segmenter.py:223-228` | Preserve prior silence frames in `_emit_soft_split` | ≈2 min |
+| T-02 | `src/audio/__init__.py:3-13` | Drop internal protocols from `__all__` | ≈2 min |
+| T-02 | `src/audio/capture.py:120-149` | Clear `_active_device_name` on teardown | ≈2 min |
+| T-02 | `src/audio/vad_segmenter.py:155-166` | Reset Silero RNN state inside `flush()` | ≈2 min |
+| T-04 | `src/nlp/legal_normalizer.py:90-96` | Require dots/spaces/uppercase on `O.S.`/`C.C.`/`O.P.` etc. | ≈3 min |
+| T-04 | `src/nlp/legal_normalizer.py:60-64` | Support spoken-decimal currency phrases | ≈3 min |
+| T-04 | `src/nlp/legal_normalizer.py:229-248` | Guard single-segment backtrack in `_normalize_slash_hyphen` | ≈2 min |
 
 ## Context additions
 Context gaps agents reported (`Context gap:` in a REPORT). The Orchestrator adds these to the

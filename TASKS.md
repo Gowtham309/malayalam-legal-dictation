@@ -41,13 +41,13 @@ Frozen: pyproject.toml, uv.lock, .env.example, .secrets.baseline, .gitattributes
 - Depends on: T-01
 - Files: src/audio/*, tests/audio/*
 - Context: SPEC US-01, US-02 · LLD §1, §4 · files: docs/CONVENTIONS.md, src/domain/*, src/audio/*, tests/conftest.py, tests/audio/*
-- Status: In progress
+- Status: Done
 - Acceptance criteria:
-  - [ ] `SoundDeviceAudioSource` captures 16 kHz mono `float32` PCM strictly in RAM (zero audio files written to disk), emits live RMS levels (`on_level`), and translates missing mic or permission denial into plain-word `MicUnavailableError` alerts without crashing `(G-01)`.
-  - [ ] `VadSegmenter` noise-gates extended silence (40s quiet input retains only a 250 ms pre-roll circular buffer and emits 0 chunks) and detects mid-session unplug via `PortAudioError` / `check_device_alive()` raising `MicDisconnectedError` `(S-06)`.
-  - [ ] Continuous 15s unbroken speech splits on a low-energy dip after 2800 ms or hard-splits at lowest-RMS frame within `[4500, 5500] ms` (`is_forced_split=True`) without unbounded memory growth `(S-06)`.
-  - [ ] Sets `is_pause_isolated=True` iff pre-speech silence `>= 350 ms`, post-speech silence `>= 400 ms`, and speech duration `<= 1800 ms`, leaving continuous phrases such as `"limitation period"` and `"notice period"` untagged `(S-05)`.
-- Result: —
+  - [x] `SoundDeviceAudioSource` captures 16 kHz mono `float32` PCM strictly in RAM (zero audio files written to disk), emits live RMS levels (`on_level`), and translates missing mic or permission denial into plain-word `MicUnavailableError` alerts without crashing `(G-01)`.
+  - [x] `VadSegmenter` noise-gates extended silence (40s quiet input retains only a 250 ms pre-roll circular buffer and emits 0 chunks) and detects mid-session unplug via `PortAudioError` / `check_device_alive()` raising `MicDisconnectedError` `(S-06)`.
+  - [x] Continuous 15s unbroken speech splits on a low-energy dip after 2800 ms or hard-splits at lowest-RMS frame within `[4500, 5500] ms` (`is_forced_split=True`) without unbounded memory growth `(S-06)`.
+  - [x] Sets `is_pause_isolated=True` iff pre-speech silence `>= 350 ms`, post-speech silence `>= 400 ms`, and speech duration `<= 1800 ms`, leaving continuous phrases such as `"limitation period"` and `"notice period"` untagged `(S-05)`.
+- Result: ✅ 4/4 goals · 48/48 tests (96.72% cov) · 0 major, 6 minor · Cost: not tracked on Antigravity
 
 ### T-03 · Strictly offline CPU Malayalam + English speech engine, pinned models & eval benchmark
 - Owner: backend-coder
@@ -67,12 +67,12 @@ Frozen: pyproject.toml, uv.lock, .env.example, .secrets.baseline, .gitattributes
 - Depends on: T-01
 - Files: src/nlp/*, tests/nlp/*
 - Context: SPEC US-01, US-02, US-05 · LLD §1, §6 · files: docs/CONVENTIONS.md, src/domain/*, src/nlp/*, assets/defaults/starter_glossary.json, tests/conftest.py, tests/nlp/*
-- Status: In progress
+- Status: Done
 - Acceptance criteria:
-  - [ ] Normalizes text to Unicode `NFC` (`U+0D00–U+0D7F`), matches all 11 starter English & Malayalam punctuation/break/heading commands only when `is_pause_isolated=True`, keeps `"limitation period"` and `"notice period"` literal, and never matches/triggers Undo on spoken `"undo"` `(S-01) (S-03) (S-05)`.
-  - [ ] Deterministically formats legal numbers, fractions (`1/4`), decimal land units (`2.75 cents`, `1.11 Ares`), Indian Rupee values (`₹ 2,50,000/-`), dates (`15/08/2026`), survey IDs (`412/3A-1`), and case citations (`O.S. No. 142/2026`), and tags spans as `ScriptKind.MALAYALAM` or `ScriptKind.ENGLISH` `(S-01) (S-05)`.
-  - [ ] `GlossaryMatcher` enforces longest-match-first directional aliases (`"ലോകസ് സ്റ്റാൻഡി"` → `"locus standi"`, `"അഫിഡവിറ്റ്"` → `"Affidavit"`, `"ഹർജ്ജി"` → `"ഹർജി"`) on boundary/stem-safe rules so Malayalam suffixes (`"ഹർജിയിൽ"`, `"ഹർജിക്കാരൻ"`) remain intact and 400+ terms including 120-character names process accurately `(S-09)`.
-- Result: —
+  - [x] Normalizes text to Unicode `NFC` (`U+0D00–U+0D7F`), matches all 11 starter English & Malayalam punctuation/break/heading commands only when `is_pause_isolated=True`, keeps `"limitation period"` and `"notice period"` literal, and never matches/triggers Undo on spoken `"undo"` `(S-01) (S-03) (S-05)`.
+  - [x] Deterministically formats legal numbers, fractions (`1/4`), decimal land units (`2.75 cents`, `1.11 Ares`), Indian Rupee values (`₹ 2,50,000/-`), dates (`15/08/2026`), survey IDs (`412/3A-1`), and case citations (`O.S. No. 142/2026`), and tags spans as `ScriptKind.MALAYALAM` or `ScriptKind.ENGLISH` `(S-01) (S-05)`.
+  - [x] `GlossaryMatcher` enforces longest-match-first directional aliases (`"ലോകസ് സ്റ്റാൻഡി"` → `"locus standi"`, `"അഫിഡവിറ്റ്"` → `"Affidavit"`, `"ഹർജ്ജി"` → `"ഹർജി"`) on boundary/stem-safe rules so Malayalam suffixes (`"ഹർജിയിൽ"`, `"ഹർജിക്കാരൻ"`) remain intact and 400+ terms including 120-character names process accurately `(S-09)`.
+- Result: ✅ 3/3 goals · 72/72 tests (96.76% cov) · 0 major, 3 minor · Cost: not tracked on Antigravity
 
 ### T-05 · MS Word focus guard, live formatting bridge, non-pausing toolbar & button-only Undo
 - Owner: backend-coder, frontend-coder
@@ -93,7 +93,7 @@ Frozen: pyproject.toml, uv.lock, .env.example, .secrets.baseline, .gitattributes
 - Depends on: T-01
 - Files: src/store/__init__.py, src/store/atomic_io.py, src/store/validation.py, src/store/json_store.py, src/ui/dialogs/presets_dialog.py, src/ui/dialogs/glossary_dialog.py, tests/store/test_json_store.py, tests/ui/test_presets_glossary_dialogs.py
 - Context: SPEC US-04, US-05, §13 · LLD §1, §2, §8 · files: docs/CONVENTIONS.md, src/domain/*, src/store/*, src/ui/dialogs/presets_dialog.py, src/ui/dialogs/glossary_dialog.py, assets/defaults/*, tests/conftest.py, tests/store/test_json_store.py, tests/ui/test_presets_glossary_dialogs.py
-- Status: Backlog
+- Status: In progress
 - Acceptance criteria:
   - [ ] `JsonConfigGlossaryStore` persists `AppSettings`, `LayoutPreset`s, and `GlossaryEntry`s (standalone terms and directional `spoken_variants -> canonical` aliases, with editable/resettable built-in starters) via temp-file + `fsync` + `os.replace`, surviving reopen/restart while never storing dictated text or audio `(S-09) (S-12) (G-02)`.
   - [ ] Supports schema-versioned loading/migration that preserves existing user presets and glossary entries across version updates without data loss `(G-L2)`.
@@ -106,7 +106,7 @@ Frozen: pyproject.toml, uv.lock, .env.example, .secrets.baseline, .gitattributes
 - Depends on: T-01
 - Files: src/dictation/*, src/ui/widgets/session_bar.py, tests/dictation/*, tests/ui/test_session_bar.py
 - Context: SPEC US-01, US-02, US-03 · LLD §1, §2, §3 · files: docs/CONVENTIONS.md, src/domain/*, src/dictation/*, src/ui/widgets/session_bar.py, tests/conftest.py, tests/dictation/*, tests/ui/test_session_bar.py
-- Status: Backlog
+- Status: In progress
 - Acceptance criteria:
   - [ ] `DictationCoordinator` manages `IDLE` → `LISTENING` → `PAUSED` → `STOPPED`, locks the active Word document on `Start`/`Resume`, runs 150 ms `poll_word_guard()`, pauses cleanly (preserving `LastInsertionRef`) on any `PauseReason` or `MicDisconnectedError`, flushes in-flight audio on `Pause`, flushes then clears audio buffers and `LastInsertionRef` on `Stop`, and refreshes glossary/presets into ASR/NLP on session start/reload `(S-04) (S-06) (G-01)`.
   - [ ] Caps the in-RAM chunk queue at `<= 3`, surfaces the non-blocking CPU-lag badge (`view.on_cpu_lag(True, 3, ms)`) during CPU spikes, clears it once latency `< 3200 ms` and queue `<= 1`, and catches ASR/Word `DomainError`s as plain-word `SafetyAlert`s without crashing `(S-06) (G-01) (G-M3)`.
