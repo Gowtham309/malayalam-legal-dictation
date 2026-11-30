@@ -180,7 +180,8 @@ _FALLBACK_WIN_FONTS: tuple[str, ...] = (
 )
 
 
-def _ensure_offscreen_fonts() -> None:
+def ensure_offscreen_fonts() -> None:
+    """Load core Windows fonts into QFontDatabase when running offscreen."""
     if sys.platform != "win32" or QFontDatabase.families():
         return
     fonts_dir = Path("C:/Windows/Fonts")
@@ -192,7 +193,7 @@ def _ensure_offscreen_fonts() -> None:
 
 def apply_studio_theme(widget: QWidget) -> None:
     """Apply the compact high-contrast Studio QSS stylesheet to a widget."""
-    _ensure_offscreen_fonts()
+    ensure_offscreen_fonts()
     widget.setStyleSheet(STUDIO_QSS)
 
 

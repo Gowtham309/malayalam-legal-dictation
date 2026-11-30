@@ -14,10 +14,10 @@
 | Runners | off |
 | Owner mode | developer |
 | Size | medium · signals: AI/ML, external services · 5 stories |
-| Milestone | M1 · Offline End-to-End Live Dictation, Word Safety & Local Data Foundation (4/8 tasks) |
-| Next step | T-05 · card · T-06 · implement-frontend · T-07 · implement-backend |
+| Milestone | M1 · Offline End-to-End Live Dictation, Word Safety & Local Data Foundation (5/8 tasks) |
+| Next step | T-06 · test+review · T-07 · test+review |
 | Started | 2026-11-29 17:43 +05:30 · Budget 0 |
-| Last updated | 2026-11-30 14:40 +05:30 |
+| Last updated | 2026-11-30 17:05 +05:30 |
 
 ## Config
 - Owner: Gowtham
@@ -74,6 +74,10 @@ fixed; any left needs the owner's waiver.
 | T-04 | `src/nlp/legal_normalizer.py:90-96` | Require dots/spaces/uppercase on `O.S.`/`C.C.`/`O.P.` etc. | ≈3 min |
 | T-04 | `src/nlp/legal_normalizer.py:60-64` | Support spoken-decimal currency phrases | ≈3 min |
 | T-04 | `src/nlp/legal_normalizer.py:229-248` | Guard single-segment backtrack in `_normalize_slash_hyphen` | ≈2 min |
+| T-05 | `src/word/com_bridge.py:52-270` | Extract undo/guard helpers so `WordComBridge` `<=200` lines | ≈4 min |
+| T-05 | `src/word/focus_guard.py:63-111` | Configure `ctypes` `argtypes`/`restype` & `wintypes.HWND` | ≈3 min |
+| T-05 | `src/word/com_bridge.py:105,149,184` | Reuse snapshot between `check_guard` and `_require_snapshot` | ≈3 min |
+| T-05 | `src/word/com_client.py:124-130` | Re-raise `MODAL_HRESULTS` in `_try_protected_view_snapshot` | ≈1 min |
 
 ## Context additions
 Context gaps agents reported (`Context gap:` in a REPORT). The Orchestrator adds these to the

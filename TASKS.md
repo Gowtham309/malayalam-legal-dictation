@@ -77,21 +77,21 @@ Frozen: pyproject.toml, uv.lock, .env.example, .secrets.baseline, .gitattributes
 ### T-05 · MS Word focus guard, live formatting bridge, non-pausing toolbar & button-only Undo
 - Owner: backend-coder, frontend-coder
 - Depends on: T-01
-- Files: src/word/*, src/ui/widgets/toolbar_panel.py, src/ui/widgets/formatting_bar.py, tests/word/*, tests/ui/test_toolbar_formatting.py
+- Files: src/word/*, src/ui/studio_window.py, src/ui/theme.py, src/ui/widgets/toolbar_panel.py, src/ui/widgets/formatting_bar.py, tests/word/*, tests/ui/test_toolbar_formatting.py
 - Context: SPEC US-02, US-04 · LLD §1, §2, §7 · files: docs/CONVENTIONS.md, src/domain/*, src/word/*, src/ui/widgets/toolbar_panel.py, src/ui/widgets/formatting_bar.py, tests/conftest.py, tests/word/*, tests/ui/test_toolbar_formatting.py
-- Status: In progress
+- Status: Done
 - Acceptance criteria:
-  - [ ] `WordComBridge` locks one editable `.docx` window (`target_doc_id`) and `Win32FocusGuard` immediately returns a `PauseReason` (typing 0 stray characters) on third-party focus, secondary Word doc switch, Word close, modal dialogs (`IsWindowEnabled` / `#32770` / `RPC_E_CALL_REJECTED`), Read-Only/Protected View docs, or non-empty selections—while whitelisting `studio_hwnd` and Qt popups so Studio toolbar/dropdown clicks stay `LISTENING` `(S-02) (S-04) (S-08) (G-01)`.
-  - [ ] Types mixed Unicode spans using `Font.NameBi`/`SizeBi`/`BoldBi` (Malayalam) and `Name`/`Size`/`Bold` (English), falls back cleanly when `"Meera"` or `"Rachana"` is uninstalled (`Noto Sans Malayalam` → `Nirmala UI`; `Times New Roman` → `Calibri`) with a plain-word non-blocking warning, and alerts without discarding settings if zero Word docs are open `(S-01) (S-08) (G-01)`.
-  - [ ] Applies `LayoutPreset` page margins at section level while applying font, size, line spacing, and `Numbered Heading`/`Body Text` forward from the cursor only, preserving earlier formatted paragraphs and centered court cause-titles `(S-07)`.
-  - [ ] `ToolbarPanel` exposes clickable controls for all 11 starter commands (`Comma`, `Full Stop`, `Question Mark`, `Colon`, `Semicolon`, `Open Bracket`, `Close Bracket`, `New Line`, `New Paragraph`, `Numbered Heading`/`Body Text`) plus `"Undo last phrase"`, and `FormattingBar` exposes installed Malayalam Unicode (`QFontDatabase`) & English font pickers, size, B/I/U, alignment, and preset selector `(S-02) (S-07)`.
-  - [ ] `LastInsertionRef` holds at most one volatile in-RAM reference (extending with trailing Studio toolbar punct/breaks when `attach_to_last=True`); clicking `"Undo last phrase"` removes the spoken phrase plus trailing punct/breaks and clears the ref, or raises `UndoConflictError` (`"Use Word Ctrl+Z"`) without deleting if manual Word edits or cursor moves occurred `(S-03) (G-03)`.
-- Result: —
+  - [x] `WordComBridge` locks one editable `.docx` window (`target_doc_id`) and `Win32FocusGuard` immediately returns a `PauseReason` (typing 0 stray characters) on third-party focus, secondary Word doc switch, Word close, modal dialogs (`IsWindowEnabled` / `#32770` / `RPC_E_CALL_REJECTED`), Read-Only/Protected View docs, or non-empty selections—while whitelisting `studio_hwnd` and Qt popups so Studio toolbar/dropdown clicks stay `LISTENING` `(S-02) (S-04) (S-08) (G-01)`.
+  - [x] Types mixed Unicode spans using `Font.NameBi`/`SizeBi`/`BoldBi` (Malayalam) and `Name`/`Size`/`Bold` (English), falls back cleanly when `"Meera"` or `"Rachana"` is uninstalled (`Noto Sans Malayalam` → `Nirmala UI`; `Times New Roman` → `Calibri`) with a plain-word non-blocking warning, and alerts without discarding settings if zero Word docs are open `(S-01) (S-08) (G-01)`.
+  - [x] Applies `LayoutPreset` page margins at section level while applying font, size, line spacing, and `Numbered Heading`/`Body Text` forward from the cursor only, preserving earlier formatted paragraphs and centered court cause-titles `(S-07)`.
+  - [x] `ToolbarPanel` exposes clickable controls for all 11 starter commands (`Comma`, `Full Stop`, `Question Mark`, `Colon`, `Semicolon`, `Open Bracket`, `Close Bracket`, `New Line`, `New Paragraph`, `Numbered Heading`/`Body Text`) plus `"Undo last phrase"`, and `FormattingBar` exposes installed Malayalam Unicode (`QFontDatabase`) & English font pickers, size, B/I/U, alignment, and preset selector `(S-02) (S-07)`.
+  - [x] `LastInsertionRef` holds at most one volatile in-RAM reference (extending with trailing Studio toolbar punct/breaks when `attach_to_last=True`); clicking `"Undo last phrase"` removes the spoken phrase plus trailing punct/breaks and clears the ref, or raises `UndoConflictError` (`"Use Word Ctrl+Z"`) without deleting if manual Word edits or cursor moves occurred `(S-03) (G-03)`.
+- Result: ✅ 5/5 goals · 52/52 new Word/UI tests (98% cov) · 0 major, 4 minor · Cost: not tracked on Antigravity
 
 ### T-06 · Local legal glossary & layout presets manager with atomic JSON & crash recovery
 - Owner: backend-coder, frontend-coder
 - Depends on: T-01
-- Files: src/store/__init__.py, src/store/atomic_io.py, src/store/validation.py, src/store/json_store.py, src/ui/dialogs/presets_dialog.py, src/ui/dialogs/glossary_dialog.py, tests/store/test_json_store.py, tests/ui/test_presets_glossary_dialogs.py
+- Files: src/store/__init__.py, src/store/atomic_io.py, src/store/validation.py, src/store/json_store.py, src/ui/dialogs/_common.py, src/ui/dialogs/_preset_form.py, src/ui/dialogs/presets_dialog.py, src/ui/dialogs/glossary_dialog.py, tests/store/test_json_store.py, tests/ui/test_presets_glossary_dialogs.py
 - Context: SPEC US-04, US-05, §13 · LLD §1, §2, §8 · files: docs/CONVENTIONS.md, src/domain/*, src/store/*, src/ui/dialogs/presets_dialog.py, src/ui/dialogs/glossary_dialog.py, assets/defaults/*, tests/conftest.py, tests/store/test_json_store.py, tests/ui/test_presets_glossary_dialogs.py
 - Status: In progress
 - Acceptance criteria:

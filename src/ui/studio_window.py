@@ -121,7 +121,11 @@ class StudioMainWindow(QMainWindow):
         if main_hwnd > 0:
             hwnds.append(main_hwnd)
             seen.add(main_hwnd)
-        for widget in QApplication.topLevelWidgets():
+        candidates = list(QApplication.topLevelWidgets())
+        active_popup = QApplication.activePopupWidget()
+        if active_popup is not None:
+            candidates.append(active_popup)
+        for widget in candidates:
             if widget.isVisible():
                 wid = int(widget.winId())
                 if wid > 0 and wid not in seen:
