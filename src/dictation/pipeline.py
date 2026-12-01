@@ -1,0 +1,165 @@
+"""In-RAM audio chunk queue draining, ASR->NLP->Word execution, and lag tracking."""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from src.dictation.alerts import log_event
+from src.dictation.chunk_queue import BoundedChunkQueue
+from src.domain.enums import PauseReason
+from src.domain.errors import DomainError
+from src.domain.models import AudioChunk, FormattingState, ProcessedOutput
+from src.domain.ports import (
+    SpeechTranscriberPort,
+    StudioViewPort,
+    TextProcessorPort,
+    WordTargetPort,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class PipelineCallbacks:
+    """Callbacks provided by DictationCoordinator to ChunkPipeline."""
+
+    get_formatting: Callable[[], FormattingState]
+    on_error: Callable[[DomainError], None]
+    on_guard: Callable[[PauseReason], None]
+
+
+@dataclass(frozen=True, slots=True)
+class PipelinePorts:
+    """Ports consumed by ChunkPipeline."""
+
+    asr: SpeechTranscriberPort
+    nlp: TextProcessorPort
+    word: WordTargetPort
+    view: StudioViewPort
+
+
+class ChunkPipeline:
+    """Thread-safe RAM chunk queue router executing ASR -> NLP -> Word."""
+
+    def __init__(
+        self,
+        ports: PipelinePorts,
+        callbacks: PipelineCallbacks,
+        *,
+        clock: Callable[[], float],
+    ) -> None:
+        self._ports = ports
+        self._callbacks = callbacks
+        self._clock = clock
+        self._queue = BoundedChunkQueue()
+        self._pipeline_lock = threading.RLock()
+
+    @property
+    def queue_depth(self) -> int:
+        return self._queue.depth
+
+    @property
+    def lag_active(self) -> bool:
+        return self._queue.lag_active
+
+    def enqueue(self, chunk: AudioChunk) -> None:
+        """Enqueue RAM chunk up to cap=3 or drop and activate CPU-lag badge."""
+        res = self._queue.enqueue(chunk, self._clock())
+        if res.lag_triggered:
+            log_event(
+                logging.WARNING,
+                "chunk_dropped",
+                queue_depth=res.queue_depth,
+                latency_ms=res.latency_ms,
+            )
+            self._ports.view.on_cpu_lag(True, res.queue_depth, res.latency_ms)
+            return
+        log_event(logging.DEBUG, "chunk_queued", seq_id=chunk.seq_id, queue_depth=res.queue_depth)
+
+    def process_next(self) -> bool:
+        """Pop oldest queued chunk and run ASR -> NLP -> Word; return False if empty."""
+        with self._pipeline_lock:
+            if (item := self._queue.pop_oldest()) is None:
+                return False
+            chunk, enqueued_at = item
+            self._run_chunk(chunk, enqueued_at)
+            return True
+
+    def process_chunk(self, chunk: AudioChunk) -> None:
+        """Transcribe one RAM chunk, normalize/parse commands, and insert into Word."""
+        with self._pipeline_lock:
+            enqueued_at = self._queue.pop_timestamp(chunk, self._clock())
+            self._run_chunk(chunk, enqueued_at)
+
+    def _run_chunk(self, chunk: AudioChunk, enqueued_at: float) -> None:
+        t0 = self._clock()
+        try:
+            raw_text = self._ports.asr.transcribe(chunk)
+            asr_ms = max(0, int((self._clock() - t0) * 1000))
+            if raw_text.strip():
+                processed = self._ports.nlp.process(raw_text, chunk.is_pause_isolated)
+                self._insert_processed(processed)
+        except DomainError as exc:
+            log_event(logging.ERROR, "chunk_error", seq_id=chunk.seq_id, error_code=exc.code)
+            self._callbacks.on_error(exc)
+            return
+        latency_ms = max(0, int((self._clock() - enqueued_at) * 1000))
+        clear = self._queue.record_completion(latency_ms)
+        if clear.cleared:
+            log_event(
+                logging.INFO,
+                "cpu_lag_cleared",
+                queue_depth=clear.queue_depth,
+                latency_ms=clear.latency_ms,
+            )
+            self._ports.view.on_cpu_lag(False, clear.queue_depth, clear.latency_ms)
+        log_event(
+            logging.INFO,
+            "chunk_processed",
+            seq_id=chunk.seq_id,
+            asr_ms=asr_ms,
+            latency_ms=latency_ms,
+            queue_depth=clear.queue_depth,
+        )
+
+    def drain(self, flushed: AudioChunk | None) -> None:
+        """Flush all pending queued chunks and optional final audio chunk into Word."""
+        with self._pipeline_lock:
+            while self._queue.peek_oldest() is not None:
+                if not self._guard_allows_drain():
+                    return
+                if (item := self._queue.pop_oldest()) is None:
+                    break
+                chunk, enqueued_at = item
+                self._run_chunk(chunk, enqueued_at)
+            if flushed is not None and self._guard_allows_drain():
+                self._run_chunk(flushed, self._clock())
+
+    def _guard_allows_drain(self) -> bool:
+        try:
+            reason = self._ports.word.check_guard()
+        except DomainError as exc:
+            log_event(logging.ERROR, "drain_guard_error", error_code=exc.code)
+            self._callbacks.on_error(exc)
+            return False
+        if reason is not None:
+            log_event(logging.INFO, "drain_guard_blocked", reason=reason.value)
+            return False
+        return True
+
+    def clear(self) -> bool:
+        """Clear queued chunks in RAM and return True if CPU-lag badge was active."""
+        return self._queue.clear()
+
+    def _insert_processed(self, processed: ProcessedOutput) -> None:
+        if (reason := self._ports.word.check_guard()) is not None:
+            self._callbacks.on_guard(reason)
+            return
+        fmt = self._callbacks.get_formatting()
+        has_spans = bool(processed.spans)
+        if has_spans:
+            self._ports.word.insert_spans(processed.spans, fmt, attach_to_last=False)
+        for cmd in processed.commands:
+            self._ports.word.insert_command(cmd, fmt, attach_to_last=has_spans)
+        self._ports.view.on_undo_available(self._ports.word.can_undo())
