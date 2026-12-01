@@ -1,15 +1,18 @@
-"""Studio desktop entry point and T-01 bootstrap shell wiring."""
+"""Studio desktop entry point wiring AppEnvSettings, QApplication, and AppContainer."""
 
 import importlib
+import json
 import logging
 import os
 import sys
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from pydantic import TypeAdapter
 
+from src.app.container import AppContainer, AppFactories, build_container
 from src.domain.enums import AlertLevel, ConflictChoice, PauseReason, SessionState, VoiceCommand
 
 if TYPE_CHECKING:
@@ -31,7 +34,7 @@ _DEFAULTS_DIR = Path(__file__).resolve().parent.parent.parent / "assets" / "defa
 
 
 class _BootstrapConfigStore:
-    """In-memory starter ConfigStorePort used until T-07 persistent store lands."""
+    """In-memory starter ConfigStorePort retained for isolated UI shell smoke tests."""
 
     def __init__(self, defaults_dir: Path = _DEFAULTS_DIR) -> None:
         self._settings = AppSettings()
@@ -84,7 +87,7 @@ class _BootstrapConfigStore:
 
 
 class _BootstrapController:
-    """In-memory T-01 DictationControllerPort stub wired to StudioMainWindow."""
+    """In-memory DictationControllerPort stub retained for isolated UI shell tests."""
 
     def __init__(self, store: ConfigStorePort) -> None:
         self._store = store
@@ -148,8 +151,11 @@ class _BootstrapController:
 def _load_json_list[ModelT](path: Path, model_cls: type[ModelT]) -> list[ModelT]:
     if not path.exists():
         return []
-    raw = path.read_text(encoding="utf-8")
-    return TypeAdapter(list[model_cls]).validate_json(raw)  # type: ignore[valid-type]
+    parsed: object = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(parsed, list):
+        return []
+    adapter = TypeAdapter(model_cls)
+    return [adapter.validate_python(item) for item in parsed]
 
 
 def _configure_logging(env: AppEnvSettings) -> None:
@@ -177,6 +183,36 @@ def _load_studio_window_cls() -> (
     return None
 
 
+def _configure_high_dpi_and_app() -> object:
+    from PySide6.QtCore import Qt  # noqa: PLC0415
+    from PySide6.QtGui import QGuiApplication  # noqa: PLC0415
+    from PySide6.QtWidgets import QApplication  # noqa: PLC0415
+
+    existing = QApplication.instance()
+    if existing is not None:
+        return existing
+    QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
+        Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+    )
+    return QApplication(sys.argv)
+
+
+def _build_main_container(
+    env: AppEnvSettings,
+    window_cls: Callable[[DictationControllerPort, ConfigStorePort], "QMainWindow"],
+) -> AppContainer:
+    from src.ui.studio_window import StudioMainWindow  # noqa: PLC0415
+
+    if window_cls is StudioMainWindow:
+        return build_container(env)
+    return build_container(
+        env,
+        factories=AppFactories(
+            view_factory=lambda ctrl, st: cast(StudioViewPort, window_cls(ctrl, st))
+        ),
+    )
+
+
 def main() -> int:
     """Initialize UTF-8, logging, Qt application, and launch StudioMainWindow."""
     os.environ.setdefault("PYTHONUTF8", "1")
@@ -190,14 +226,19 @@ def main() -> int:
 
     from PySide6.QtWidgets import QApplication  # noqa: PLC0415
 
-    app = QApplication.instance() or QApplication(sys.argv)
-    store: ConfigStorePort = _BootstrapConfigStore()
-    controller = _BootstrapController(store)
-    controller_port: DictationControllerPort = controller
-    window = window_cls(controller_port, store)
-    controller.attach_view(cast(StudioViewPort, window))
-    window.show()
-    return int(app.exec())
+    app = cast(QApplication, _configure_high_dpi_and_app())
+    container = _build_main_container(env, window_cls)
+    app.aboutToQuit.connect(container.shutdown)
+    try:
+        if container.window is not None:
+            container.window.show()
+        return int(app.exec())
+    finally:
+        with suppress(RuntimeError, TypeError):
+            app.aboutToQuit.disconnect(container.shutdown)
+        if container.window is not None and container.window.isVisible():
+            container.window.close()
+        container.shutdown()
 
 
 if __name__ == "__main__":

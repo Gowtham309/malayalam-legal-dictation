@@ -1,26 +1,89 @@
 """Launchable compact Desktop Studio window implementing StudioViewPort."""
 
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+
+from PySide6 import QtWidgets
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QShowEvent
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QVBoxLayout, QWidget
+from PySide6.QtGui import QCloseEvent, QShowEvent
 
 from src.domain.constants import APP_DISPLAY_NAME
 from src.domain.enums import AlertLevel, SessionState
-from src.domain.models import FormattingState, SafetyAlert
+from src.domain.errors import DomainError
+from src.domain.models import FormattingState, GlossaryEntry, LayoutPreset, SafetyAlert
 from src.domain.ports import ConfigStorePort, DictationControllerPort
-from src.ui.theme import apply_studio_theme
+from src.ui._studio_hwnds import _collect_whitelisted_hwnds, _PopupHwndFilter
+from src.ui.dialogs.glossary_dialog import GlossaryDialog
+from src.ui.dialogs.presets_dialog import PresetsDialog
+from src.ui.theme import apply_studio_theme, make_button
 from src.ui.widgets.formatting_bar import FormattingPanel, PresetGlossaryPanel
 from src.ui.widgets.session_bar import LiveMicPanel, SessionHeaderWidget
 from src.ui.widgets.toolbar_panel import CommandToolbarPanel
 from src.ui.win32_style import apply_noactivate_toolbar
 
-_MIN_WINDOW_WIDTH = 780
-_MIN_WINDOW_HEIGHT = 440
-_DEFAULT_WINDOW_WIDTH = 960
-_DEFAULT_WINDOW_HEIGHT = 480
+_MIN_W, _MIN_H, _DEF_W, _DEF_H = 780, 480, 960, 530
+_BACKUP_TIP_ON = "Export or import local presets and glossary backup"
+_BACKUP_TIP_OFF = "Backup / Restore is unavailable until configured"
 
 
-class StudioMainWindow(QMainWindow):
+def _build_manage_bar(
+    on_presets: Callable[[], None], on_glossary: Callable[[], None], on_backup: Callable[[], None]
+) -> tuple[QtWidgets.QFrame, list[QtWidgets.QPushButton]]:
+    bar = QtWidgets.QFrame()
+    bar.setObjectName("studio_panel")
+    row = QtWidgets.QHBoxLayout(bar)
+    row.setContentsMargins(10, 8, 10, 8)
+    row.setSpacing(8)
+    note = QtWidgets.QLabel("Local Configuration · Presets, Glossary & Portable Backup")
+    note.setObjectName("panel_subtitle")
+    row.addWidget(note, 1)
+    btns: list[QtWidgets.QPushButton] = []
+    for text, name, variant, tip, cb in (
+        ("Manage Presets...", "manage_presets_button", "secondary", "Edit presets", on_presets),
+        ("Manage Glossary...", "manage_glossary_button", "secondary", "Edit glossary", on_glossary),
+        ("Backup / Restore...", "manage_backup_button", "default", "", on_backup),
+    ):
+        btn = make_button(text, name, variant)
+        btn.setToolTip(tip)
+        btn.clicked.connect(lambda _checked=False, fn=cb: fn())
+        row.addWidget(btn)
+        btns.append(btn)
+    return bar, btns
+
+
+def _setup_chrome(
+    window: QtWidgets.QMainWindow,
+    header: QtWidgets.QWidget,
+    cols: tuple[Sequence[QtWidgets.QWidget], ...],
+    manage_bar: QtWidgets.QWidget,
+) -> None:
+    window.setWindowTitle(APP_DISPLAY_NAME)
+    window.setMinimumSize(_MIN_W, _MIN_H)
+    window.resize(_DEF_W, _DEF_H)
+    window.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+    apply_studio_theme(window)
+    central = QtWidgets.QWidget()
+    central.setObjectName("studio_central")
+    root = QtWidgets.QVBoxLayout(central)
+    root.setContentsMargins(10, 10, 10, 10)
+    root.setSpacing(10)
+    root.addWidget(header)
+    columns = QtWidgets.QHBoxLayout()
+    columns.setSpacing(10)
+    for col_widgets in cols:
+        col = QtWidgets.QVBoxLayout()
+        col.setSpacing(10)
+        for widget in col_widgets:
+            col.addWidget(widget)
+        col.addStretch(1)
+        columns.addLayout(col, 1)
+    root.addLayout(columns, 1)
+    root.addWidget(manage_bar)
+    window.setCentralWidget(central)
+
+
+class StudioMainWindow(QtWidgets.QMainWindow):
     """Non-activating compact Desktop Studio window implementing StudioViewPort."""
 
     _session_state_sig = Signal(object, object)
@@ -28,61 +91,39 @@ class StudioMainWindow(QMainWindow):
     _cpu_lag_sig = Signal(bool, int, int)
     _undo_available_sig = Signal(bool)
     _formatting_changed_sig = Signal(object, object)
+    whitelisted_hwnds_changed = Signal(list)
+    alert_dismissed = Signal()
 
     def __init__(
         self,
         controller: DictationControllerPort,
         store: ConfigStorePort,
-        parent: QWidget | None = None,
+        parent: QtWidgets.QWidget | None = None,
+        *,
+        on_open_backup: Callable[[QtWidgets.QWidget], None] | None = None,
     ) -> None:
         super().__init__(parent)
-        self._controller = controller
-        self._store = store
-        self._noactivate_applied = False
-
-        self.setWindowTitle(APP_DISPLAY_NAME)
-        self.setMinimumSize(_MIN_WINDOW_WIDTH, _MIN_WINDOW_HEIGHT)
-        self.resize(_DEFAULT_WINDOW_WIDTH, _DEFAULT_WINDOW_HEIGHT)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-        apply_studio_theme(self)
-
+        self._controller, self._store = controller, store
+        self._noactivate_applied = self._emitting_hwnds = False
+        self._on_open_backup: Callable[[QtWidgets.QWidget], None] | None = None
+        self._last_emitted_hwnds: list[int] | None = None
         self._header = SessionHeaderWidget()
         self._mic_panel = LiveMicPanel()
         self._toolbar_panel = CommandToolbarPanel()
-        self._formatting_panel = FormattingPanel()
+        self._fmt_panel = FormattingPanel()
         self._preset_panel = PresetGlossaryPanel()
-
-        self._assemble_layout()
+        bar, btns = _build_manage_bar(
+            self.open_presets_dialog, self.open_glossary_dialog, self.open_backup_dialog
+        )
+        self.manage_presets_btn, self.manage_glossary_btn, self.manage_backup_btn = btns
+        cols = ((self._mic_panel, self._toolbar_panel), (self._fmt_panel, self._preset_panel))
+        _setup_chrome(self, self._header, cols, bar)
         self._connect_signals()
-        self._load_initial_store_state()
-
-    def _assemble_layout(self) -> None:
-        central = QWidget()
-        central.setObjectName("studio_central")
-        self.setCentralWidget(central)
-
-        root = QVBoxLayout(central)
-        root.setContentsMargins(10, 10, 10, 10)
-        root.setSpacing(10)
-        root.addWidget(self._header)
-
-        columns = QHBoxLayout()
-        columns.setSpacing(10)
-        left_col, right_col = QVBoxLayout(), QVBoxLayout()
-        left_col.setSpacing(10)
-        right_col.setSpacing(10)
-
-        left_col.addWidget(self._mic_panel)
-        left_col.addWidget(self._toolbar_panel)
-        left_col.addStretch(1)
-
-        right_col.addWidget(self._formatting_panel)
-        right_col.addWidget(self._preset_panel)
-        right_col.addStretch(1)
-
-        columns.addLayout(left_col, 1)
-        columns.addLayout(right_col, 1)
-        root.addLayout(columns, 1)
+        self._apply_session_state(SessionState.IDLE, None)
+        self._refresh_from_store(apply_formatting=True)
+        self.set_backup_opener(on_open_backup)
+        self._popup_filter = _PopupHwndFilter(self, self._notify_whitelisted_hwnds)
+        self._popup_filter.attach()
 
     def _connect_signals(self) -> None:
         self._mic_panel.start_clicked.connect(self._controller.start_or_resume)
@@ -90,48 +131,119 @@ class StudioMainWindow(QMainWindow):
         self._mic_panel.stop_clicked.connect(self._controller.stop)
         self._toolbar_panel.command_triggered.connect(self._controller.trigger_command)
         self._toolbar_panel.undo_clicked.connect(self._controller.undo_last_phrase)
-        self._formatting_panel.formatting_changed.connect(self._controller.update_formatting)
+        self._fmt_panel.formatting_changed.connect(self._controller.update_formatting)
         self._preset_panel.apply_preset_requested.connect(self._controller.apply_preset)
-
+        self._header.alert_dismissed.connect(self._on_alert_dismissed)
         self._session_state_sig.connect(self._apply_session_state)
         self._mic_level_sig.connect(self._mic_panel.set_mic_level)
         self._cpu_lag_sig.connect(self._header.set_cpu_lag)
         self._undo_available_sig.connect(self._toolbar_panel.set_undo_available)
         self._formatting_changed_sig.connect(self._apply_formatting_changed)
 
-    def _load_initial_store_state(self) -> None:
-        settings, presets, glossary, warnings = self._store.load_all()
-        self._preset_panel.set_presets(presets, settings.active_preset_id)
+    def _refresh_from_store(
+        self, *, apply_formatting: bool = False, presets_override: list[LayoutPreset] | None = None
+    ) -> None:
+        try:
+            settings, loaded_presets, glossary, warnings = self._store.load_all()
+        except DomainError as exc:
+            self._header.show_banner(exc.user_message, AlertLevel.WARNING.value)
+            return
+        presets = loaded_presets if presets_override is None else presets_override
+        cur = self._preset_panel.preset_combo.currentData()
+        valid = isinstance(cur, str) and any(p.id == cur for p in presets)
+        self._preset_panel.set_presets(presets, cur if valid else settings.active_preset_id)
         self._preset_panel.set_glossary(glossary)
-        self._apply_formatting_changed(settings.formatting, warnings[0] if warnings else None)
-        self._apply_session_state(SessionState.IDLE, None)
+        if apply_formatting:
+            self._apply_formatting_changed(settings.formatting, warnings[0] if warnings else None)
+        elif warnings:
+            self._header.show_banner(warnings[0], AlertLevel.WARNING.value)
+
+    def set_backup_opener(self, opener: Callable[[QtWidgets.QWidget], None] | None) -> None:
+        """Attach or clear the Backup / Restore dialog opener callback."""
+        self._on_open_backup = opener
+        self.manage_backup_btn.setEnabled(opener is not None)
+        self.manage_backup_btn.setToolTip(_BACKUP_TIP_ON if opener is not None else _BACKUP_TIP_OFF)
+
+    def open_presets_dialog(self) -> None:
+        """Open the modal legal layout presets management dialog."""
+        dialog = PresetsDialog(self._store, self)
+        dialog.presets_changed.connect(self._on_presets_changed)
+        self._run_dialog(dialog)
+
+    def open_glossary_dialog(self) -> None:
+        """Open the modal bilingual legal glossary management dialog."""
+        dialog = GlossaryDialog(self._store, self)
+        dialog.glossary_changed.connect(self._on_glossary_changed)
+        self._run_dialog(dialog)
+
+    def open_backup_dialog(self) -> None:
+        """Open the Backup / Restore dialog if an opener callback is wired."""
+        if self._on_open_backup is not None:
+            self._on_open_backup(self)
+            self._refresh_from_store(apply_formatting=False)
+            self._reload_controller()
+            self._popup_filter.schedule_flush()
+
+    def _run_dialog(self, dialog: QtWidgets.QDialog) -> None:
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+            self._popup_filter.schedule_flush()
+
+    def _reload_controller(self) -> None:
+        reload_fn = getattr(self._controller, "reload_config", None)
+        if not callable(reload_fn):
+            return
+        try:
+            warnings = reload_fn()
+        except DomainError as exc:
+            self._header.show_banner(exc.user_message, AlertLevel.WARNING.value)
+            return
+        if isinstance(warnings, list) and warnings and isinstance(warnings[0], str):
+            self._header.show_banner(warnings[0], AlertLevel.WARNING.value)
+
+    def _on_presets_changed(self, presets: list[LayoutPreset]) -> None:
+        self._refresh_from_store(apply_formatting=False, presets_override=presets)
+        self._reload_controller()
+
+    def _on_glossary_changed(self, glossary: list[GlossaryEntry]) -> None:
+        self._preset_panel.set_glossary(glossary)
+        self._reload_controller()
+
+    def _on_alert_dismissed(self) -> None:
+        self.alert_dismissed.emit()
+        if callable(dismiss_fn := getattr(self._controller, "dismiss_alert", None)):
+            dismiss_fn()
+
+    def _notify_whitelisted_hwnds(self) -> None:
+        if self._emitting_hwnds or QtWidgets.QApplication.closingDown():
+            return
+        self._emitting_hwnds = True
+        try:
+            if (hwnds := self.get_whitelisted_hwnds()) != self._last_emitted_hwnds:
+                self._last_emitted_hwnds = hwnds
+                self.whitelisted_hwnds_changed.emit(list(hwnds))
+        finally:
+            self._emitting_hwnds = False
 
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
         """Apply WS_EX_NOACTIVATE once the native window handle exists."""
         super().showEvent(event)
+        self._popup_filter.attach()
         if not self._noactivate_applied:
             apply_noactivate_toolbar(int(self.winId()), always_on_top=True)
             self._noactivate_applied = True
+        self._notify_whitelisted_hwnds()
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        """Detach app-level popup filter cleanly on window close."""
+        self._popup_filter.detach()
+        super().closeEvent(event)
 
     def get_whitelisted_hwnds(self) -> list[int]:
-        """Return HWNDs of main window and visible top-level popups/dialogs."""
-        hwnds: list[int] = []
-        seen: set[int] = set()
-        main_hwnd = int(self.winId())
-        if main_hwnd > 0:
-            hwnds.append(main_hwnd)
-            seen.add(main_hwnd)
-        candidates = list(QApplication.topLevelWidgets())
-        active_popup = QApplication.activePopupWidget()
-        if active_popup is not None:
-            candidates.append(active_popup)
-        for widget in candidates:
-            if widget.isVisible():
-                wid = int(widget.winId())
-                if wid > 0 and wid not in seen:
-                    seen.add(wid)
-                    hwnds.append(wid)
-        return hwnds
+        """Return HWNDs of main window, visible child dialogs, and popups."""
+        return _collect_whitelisted_hwnds(self)
 
     def on_session_state(self, state: SessionState, alert: SafetyAlert | None) -> None:
         """StudioViewPort callback: update session state and optional alert banner."""
@@ -158,7 +270,7 @@ class StudioMainWindow(QMainWindow):
         self._mic_panel.set_session_state(state)
 
     def _apply_formatting_changed(self, fmt: FormattingState, warning: str | None) -> None:
-        self._formatting_panel.apply_formatting(fmt)
+        self._fmt_panel.apply_formatting(fmt)
         self._toolbar_panel.set_heading_active(fmt.heading_mode)
         if warning:
             self._header.show_banner(warning, AlertLevel.WARNING.value)

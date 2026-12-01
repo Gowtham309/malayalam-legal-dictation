@@ -117,15 +117,15 @@ Frozen: pyproject.toml, uv.lock, .env.example, .secrets.baseline, .gitattributes
 ### T-08 · M1 end-to-end composition root, QThread workers & live offline dictation wire-up
 - Owner: backend-coder, frontend-coder
 - Depends on: T-02, T-03, T-04, T-05, T-06, T-07
-- Files: src/app/workers.py, src/app/container.py, src/app/main.py, src/ui/studio_window.py, tests/e2e/test_m1_live_dictation.py
+- Files: src/app/_word_worker.py, src/app/_adapters.py, src/app/workers.py, src/app/container.py, src/app/main.py, src/ui/_studio_hwnds.py, src/ui/studio_window.py, tests/e2e/test_m1_live_dictation.py
 - Context: SPEC US-01..US-05 · LLD §2, §3, §9 · files: docs/CONVENTIONS.md, src/domain/*, src/app/*, src/ui/studio_window.py, src/ui/widgets/*, src/ui/dialogs/*, tests/conftest.py, tests/e2e/test_m1_live_dictation.py
-- Status: Backlog
+- Status: Done
 - Acceptance criteria:
-  - [ ] `src/app/workers.py` (`AudioWorker`, `AsrWorker`, STA `WordComWorker` with `pythoncom.CoInitialize()`/`CoUninitialize()`) and `build_container(env)` wire `§2`–`§8` exclusively via `§1` Protocols and preserve backward-compatible `StudioMainWindow` launch while exposing an optional backup opener hook.
-  - [ ] `StudioMainWindow` mounts `SessionBar`, `ToolbarPanel`, `FormattingBar`, and opens `PresetsDialog` / `GlossaryDialog` inside the non-activating window while propagating all visible child dialog & combo-box HWNDs into `WordComBridge.set_whitelisted_hwnds()`.
-  - [ ] E2E suite `tests/e2e/test_m1_live_dictation.py` verifies live mixed ML+EN writ petition dictation with pause-delimited commands `(S-01)`, non-pausing Studio toolbar clicks `(S-02)`, button-only Undo + trailing punct & manual-edit warning `(S-03)`, Word focus/Read-Only/selection pause `(S-04)`, `"period"` collision & legal normalizer `(S-05)`, mid-doc preset & numbered headings `(S-07)`, and no-doc/missing-font alerts `(S-08)`.
-  - [ ] `CHECK_NO_COVERAGE=1 scripts/check.sh` passes with zero `import-linter` violations across all 9 packages.
-- Result: —
+  - [x] `src/app/workers.py` (`AudioWorker`, `AsrWorker`, STA `WordComWorker` with `pythoncom.CoInitialize()`/`CoUninitialize()`) and `build_container(env)` wire `§2`–`§8` exclusively via `§1` Protocols and preserve backward-compatible `StudioMainWindow` launch while exposing an optional backup opener hook.
+  - [x] `StudioMainWindow` mounts `SessionBar`, `ToolbarPanel`, `FormattingBar`, and opens `PresetsDialog` / `GlossaryDialog` inside the non-activating window while propagating all visible child dialog & combo-box HWNDs into `WordComBridge.set_whitelisted_hwnds()`.
+  - [x] E2E suite `tests/e2e/test_m1_live_dictation.py` verifies live mixed ML+EN writ petition dictation with pause-delimited commands `(S-01)`, non-pausing Studio toolbar clicks `(S-02)`, button-only Undo + trailing punct & manual-edit warning `(S-03)`, Word focus/Read-Only/selection pause `(S-04)`, `"period"` collision & legal normalizer `(S-05)`, mid-doc preset & numbered headings `(S-07)`, and no-doc/missing-font alerts `(S-08)`.
+  - [x] `CHECK_NO_COVERAGE=1 scripts/check.sh` passes with zero `import-linter` violations across all 9 packages.
+- Result: ✅ 4/4 goals · 17/17 E2E tests (285/285 passed, 93.69% cov) · 0 critical, 0 major, 4 minor · Cost: not tracked on Antigravity
 
 ## M2 · Optional Zero-Cost Online Fallback, Second-PC Backup & 45-Min Stability Readiness
 

@@ -14,10 +14,10 @@ conco# STATE — malayalam-legal-dictation
 | Runners | off |
 | Owner mode | developer |
 | Size | medium · signals: AI/ML, external services · 5 stories |
-| Milestone | M1 · Offline End-to-End Live Dictation, Word Safety & Local Data Foundation (7/8 tasks) |
-| Next step | T-08 & T-09 · implement |
+| Milestone | M1 · Offline End-to-End Live Dictation, Word Safety & Local Data Foundation (8/8 tasks · doc sync) |
+| Next step | M1-docs & Milestone 1 Card · then M2 (T-09) |
 | Started | 2026-11-29 17:43 +05:30 · Budget 0 |
-| Last updated | 2026-12-01 14:35 +05:30 |
+| Last updated | 2026-12-01 21:55 +05:30 |
 
 ## Config
 - Owner: Gowtham
@@ -80,6 +80,10 @@ fixed; any left needs the owner's waiver.
 | T-05 | `src/word/com_client.py:124-130` | Re-raise `MODAL_HRESULTS` in `_try_protected_view_snapshot` | ≈1 min |
 | T-07 | `src/dictation/config_sync.py:93-98` | Pass live `on_alert` callback instead of stale `state` snapshot in `apply_preset` | ≈2 min |
 | T-07 | `src/dictation/coordinator.py:209-211` | Guard losing `_pause_with_reason` branch from emitting paused banner after stop/error | ≈2 min |
+| T-08 | `src/app/container.py:214-215` | Update `ConfigFormattingSync` metadata ahead of `load_profile()` when models missing | ≈5 min |
+| T-08 | `src/app/_word_worker.py:97-101` | Call `self.shutdown()` if `com_init` raises in `start()` | ≈2 min |
+| T-08 | `src/ui/_studio_hwnds.py:48-51` | Guard `_is_watched_widget` with `shiboken6.isValid(watched)` | ≈1 min |
+| T-08 | `src/app/main.py:36-149` | Move unused `_Bootstrap*` stubs to test helpers & review LLD §9 single-instance guard | ≈10 min |
 
 ## Context additions
 Context gaps agents reported (`Context gap:` in a REPORT). The Orchestrator adds these to the
