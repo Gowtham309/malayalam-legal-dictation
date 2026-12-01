@@ -14,10 +14,10 @@ conco# STATE — malayalam-legal-dictation
 | Runners | off |
 | Owner mode | developer |
 | Size | medium · signals: AI/ML, external services · 5 stories |
-| Milestone | M1 · Offline End-to-End Live Dictation, Word Safety & Local Data Foundation (8/8 tasks · doc sync) |
-| Next step | M1-docs & Milestone 1 Card · then M2 (T-09) |
+| Milestone | M1 complete (8/8 tasks) · awaiting Milestone 1 sign-off before M2 |
+| Next step | Milestone 1 Card · then M2 (T-09, T-10) |
 | Started | 2026-11-29 17:43 +05:30 · Budget 0 |
-| Last updated | 2026-12-01 21:55 +05:30 |
+| Last updated | 2026-12-01 22:03 +05:30 |
 
 ## Config
 - Owner: Gowtham

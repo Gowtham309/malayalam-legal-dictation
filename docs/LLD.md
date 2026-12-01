@@ -28,16 +28,16 @@ malayalam-legal-dictation/
 │   └── starter_glossary.json    # Built-in bilingual legal terms & directional aliases
 ├── src/
 │   ├── domain/                  # §1 Shared models, enums, errors, ports, constants (FROZEN)
-│   ├── ui/                      # §2 M1 StudioUI (frontend-coder): studio_window.py, theme.py, win32_style.py, widgets/, dialogs/
-│   ├── dictation/               # §3 M2 DictationCoordinator (backend-coder): coordinator.py
-│   ├── audio/                   # §4 M3 AudioCaptureVAD (backend-coder): capture.py, vad_segmenter.py
-│   ├── asr/                     # §5 M4 OfflineWhisperEngine (backend-coder): whisper_engine.py, profile_catalog.py
-│   ├── nlp/                     # §6 M5 TextGlossaryProcessor (backend-coder): command_parser.py, legal_normalizer.py, glossary_matcher.py, processor.py
-│   ├── word/                    # §7 M6 WordBridge (backend-coder): focus_guard.py, formatting.py, com_bridge.py
-│   ├── store/                   # §8 M7 ConfigGlossaryStore (backend-coder): atomic_io.py, validation.py, backup.py, json_store.py
-│   └── app/                     # §9 Composition root & QThreads: workers.py, container.py, main.py
+│   ├── ui/                      # §2 M1 StudioUI: studio_window.py, _studio_hwnds.py, theme.py, win32_style.py, widgets/, dialogs/
+│   ├── dictation/               # §3 M2 DictationCoordinator: coordinator.py, pipeline.py, chunk_queue.py, config_sync.py, word_actions.py, alerts.py
+│   ├── audio/                   # §4 M3 AudioCaptureVAD: capture.py, vad_segmenter.py, _backend.py
+│   ├── asr/                     # §5 M4 OfflineWhisperEngine: whisper_engine.py, profile_catalog.py
+│   ├── nlp/                     # §6 M5 TextGlossaryProcessor: command_parser.py, legal_normalizer.py, glossary_matcher.py, processor.py
+│   ├── word/                    # §7 M6 WordBridge: focus_guard.py, formatting.py, com_client.py, com_bridge.py
+│   ├── store/                   # §8 M7 ConfigGlossaryStore: atomic_io.py, validation.py, json_store.py (backup.py M2 T-09)
+│   └── app/                     # §9 Composition root & QThreads: container.py, _adapters.py, workers.py, _word_worker.py, main.py
 └── tests/
-    ├── conftest.py              # Shared fakes for all Ports (FROZEN)
+    ├── conftest.py              # Shared fakes for all Ports (FROZEN); fakes_pipeline.py, fakes_studio.py
     ├── ui/                      # frontend-coder pytest-qt tests
     └── domain/ · dictation/ · audio/ · asr/ · nlp/ · word/ · store/ · e2e/
 ```
@@ -211,7 +211,7 @@ class DictationControllerPort(Protocol):
 
 ## §2 M1 · Studio UI & Non-Pausing Toolbar
 - **Responsibility:** Render the non-activating compact Windows Studio shell, toolbar equivalents for all starter commands, font/preset/glossary/backup dialogs, and safety banners.
-- **Path(s):** `src/ui/` (`studio_window.py`, `theme.py`, `win32_style.py`, `widgets/{session_bar,toolbar_panel,formatting_bar}.py`, `dialogs/{presets_dialog,glossary_dialog,backup_dialog}.py`)
+- **Path(s):** `src/ui/` (`studio_window.py`, `_studio_hwnds.py`, `theme.py`, `win32_style.py`, `widgets/{session_bar,_session_parts,toolbar_panel,formatting_bar}.py`, `dialogs/{_common,_preset_form,presets_dialog,glossary_dialog}.py`; `backup_dialog.py` M2 T-09)
 - **Depends on:** `§1` (`models`, `enums`, `errors`, `ports`).
 
 ### §2.1 Interfaces / signatures
@@ -219,10 +219,10 @@ class DictationControllerPort(Protocol):
 # src/ui/win32_style.py
 def apply_noactivate_toolbar(hwnd: int, always_on_top: bool = True) -> None: ... # WS_EX_NOACTIVATE (0x08000000)
 
-# src/ui/studio_window.py
-class StudioMainWindow(QMainWindow):  # implements StudioViewPort via Qt signal dispatch
-    def __init__(self, controller: DictationControllerPort, store: ConfigStorePort, parent: QWidget | None = None) -> None: ...
-    def get_whitelisted_hwnds(self) -> list[int]: ...  # main + visible child dialogs + QComboBox popups
+# src/ui/studio_window.py, _studio_hwnds.py, theme.py
+class StudioMainWindow(QMainWindow):  # implements StudioViewPort; emits whitelisted_hwnds_changed
+    def __init__(self, controller: DictationControllerPort, store: ConfigStorePort, parent: QWidget | None = None, *, on_open_backup: Callable[[QWidget], None] | None = None) -> None: ...
+    def get_whitelisted_hwnds(self) -> list[int]: ...  # _collect_whitelisted_hwnds + _PopupHwndFilter; shared theme.unique_fonts()
 ```
 ### §2.2 Contracts
 | Control / Signal | Action | Target Port Call | Notes / Errors |
@@ -230,54 +230,55 @@ class StudioMainWindow(QMainWindow):  # implements StudioViewPort via Qt signal 
 | Mic `Start` / `Pause` / `Stop` | Lifecycle click | `controller.start_or_resume/pause/stop()` | Shows banner on `WordFocusError` / `MicUnavailableError` |
 | Punctuation & Heading buttons | `Comma`, `.`, `?`, `:`, `;`, `(`, `)`, `NL`, `NP`, `Heading`/`Body` | `controller.trigger_command(cmd)` | `WS_EX_NOACTIVATE` + `studio_hwnd` keeps dictation `LISTENING` |
 | `Undo last phrase` | Single-phrase delete | `controller.undo_last_phrase()` | Disabled when `can_undo=False`; alerts on `UndoConflictError` |
-| Font / Style / Preset pickers | `QFontDatabase(Malayalam)`, EN font, size, B/I/U/align | `controller.update_formatting(fmt)` / `apply_preset(id)` | Never shows online toggle/warning (`US-03` offline-only) |
-| Backup Export / Import | File picker + conflict modal | `store.export_backup` / `preview_import` / `apply_import` | Batch dialog: `Update All`, `Skip Conflicts`, `Review` |
+| Font / Style / Preset pickers | `QFontDatabase(Malayalam)`, EN font, size, B/I/U/align | `controller.update_formatting(fmt)` / `apply_preset(id)` | Unicode filtering via `theme.unique_fonts()`; zero online controls |
+| Backup Export / Import | `on_open_backup` hook + conflict modal (M2 T-09) | `store.export_backup` / `preview_import` / `apply_import` | Disabled in M1 until M2 T-09 wires `BackupDialog` |
 ### §2.5 Errors and edge cases
-- `QComboBox` popups steal temporary activation without `WS_EX_NOACTIVATE`; `get_whitelisted_hwnds()` includes all visible top-level Qt widgets on current PID so font/preset dropdown selection never pauses dictation.
+- `QComboBox` popups steal temporary activation without `WS_EX_NOACTIVATE`; `_PopupHwndFilter` (`weakref` + `QTimer.singleShot(0)`) coalesces visible top-level HWNDs via `get_whitelisted_hwnds()` so dropdowns never pause dictation.
 - Always displays static `"Offline · Local CPU"` badge; zero network controls.
 
 ---
 
 ## §3 M2 · Dictation Session Coordinator
 - **Responsibility:** Own session state machine (`Idle`/`Listening`/`Paused`/`Stopped`), bounded RAM chunk queue (`max=3`), CPU-lag detection, safety pause transitions, and command/span routing.
-- **Path(s):** `src/dictation/coordinator.py`
+- **Path(s):** `src/dictation/` (`coordinator.py`, `pipeline.py`, `chunk_queue.py`, `config_sync.py`, `word_actions.py`, `alerts.py`)
 - **Depends on:** `§1` (`ports`, `models`, `enums`, `errors`, `constants`).
 
 ### §3.1 Interfaces / signatures
 ```python
-class DictationCoordinator:  # implements DictationControllerPort
+class DictationCoordinator:  # implements DictationControllerPort; delegates to ChunkPipeline, ConfigFormattingSync, WordActionHandler
     def __init__(
         self, audio: AudioSourcePort, asr: SpeechTranscriberPort, nlp: TextProcessorPort,
-        word: WordTargetPort, store: ConfigStorePort, view: StudioViewPort,
+        word: WordTargetPort, store: ConfigStorePort, view: StudioViewPort, *, clock: Callable[[], float] = time.monotonic,
     ) -> None: ...
-    def on_audio_chunk(self, chunk: AudioChunk) -> None: ...      # drops/warns only if queue==3 saturated
-    def poll_word_guard(self) -> None: ...                        # triggered every 150ms while LISTENING
-    def process_queued_chunk(self, chunk: AudioChunk) -> None: ...# runs on ASR worker -> NLP -> Word
+    def on_audio_chunk(self, chunk: AudioChunk) -> None: ...       # BoundedChunkQueue (max=3)
+    def poll_word_guard(self) -> None: ...                         # triggered every 150ms while LISTENING
+    def process_next_chunk(self) -> bool: ...                      # AsrWorker drain -> ChunkPipeline (ASR -> NLP -> Word)
+    def process_queued_chunk(self, chunk: AudioChunk) -> None: ... # single-chunk ASR -> NLP -> Word
 ```
 ### §3.4 Key sequence (state transitions)
 `IDLE` --(`start_or_resume`, `word.lock_active_document()` ok)--> `LISTENING` --(`poll_word_guard` returns `PauseReason` or `MicDisconnectedError`)--> `PAUSED` (preserves `LastInsertionRef`). `LISTENING`/`PAUSED` --(`stop`: `audio.stop_and_flush()`, drain queue, `word.clear_undo_ref()`)--> `STOPPED`.
 ### §3.5 Errors and edge cases
 - **Queue cap (`<= 3`):** If `queue.qsize() >= 3` under CPU spike, marks CPU-lag badge active (`view.on_cpu_lag(True, 3, ms)`); never spills audio to disk. Clears lag badge once latency `< 3200 ms` and queue `<= 1`.
-- **Graceful flush:** `pause()` calls `audio.stop_and_flush()` and finishes the in-flight chunk into Word while keeping `LastInsertionRef`; `stop()` flushes then clears `LastInsertionRef` and audio buffers.
+- **Graceful vs unsafe pause flush:** `USER_CLICK`/mic pause calls `audio.stop_and_flush()` and drains guarded chunks into Word keeping `LastInsertionRef`; unsafe Word pauses (`UNSAFE_WORD_PAUSE_REASONS`) clear queue & `audio.discard_buffers()`; `stop()` flushes then clears buffers and `LastInsertionRef`.
 
 ---
 
 ## §4 M3 · Audio Capture & Pause/VAD Segmenter
 - **Responsibility:** Capture 16 kHz mono PCM strictly in RAM, gate extended silence, segment 2–3s phrases (with 4.5–5.5s max split), tag pause-isolated chunks, and detect mic unplug.
-- **Path(s):** `src/audio/` (`capture.py`, `vad_segmenter.py`)
+- **Path(s):** `src/audio/` (`capture.py`, `vad_segmenter.py`, `_backend.py`)
 - **Depends on:** `§1` (`AudioChunk`, `AudioSourcePort`, `MicUnavailableError`, `MicDisconnectedError`).
 
 ### §4.1 Interfaces / signatures
 ```python
-class VadSegmenter:
+class VadSegmenter:  # paired with SileroOnnxVadRunner (OnnxVadRunner, CPUExecutionProvider)
     def __init__(self, vad_model: OnnxVadRunner, sample_rate: int = 16000) -> None: ...
     def feed_frame(self, frame_512: NDArray[np.float32]) -> AudioChunk | None: ...
     def flush(self) -> AudioChunk | None: ...
     def reset(self) -> None: ...
 
-class SoundDeviceAudioSource:  # implements AudioSourcePort
-    def __init__(self, segmenter: VadSegmenter, device_index: int | None = None) -> None: ...
-    def check_device_alive(self) -> bool: ...  # polls sd.query_devices() every 500ms
+class SoundDeviceAudioSource:  # implements AudioSourcePort via _backend.py PortAudio helpers
+    def __init__(self, segmenter: VadSegmenter, device_index: int | None = None, *, sd_backend: SoundDeviceBackend | None = None) -> None: ...
+    def check_device_alive(self) -> bool: ...  # polls PortAudio every 500ms on mlds-mic-alive-poll thread
 ```
 ### §4.5 Errors and edge cases
 - **40s silence (`S-06`):** `VadSegmenter` keeps only `250 ms` pre-roll circular buffer when Silero prob `< 0.50`; emits zero chunks during silence.
@@ -294,19 +295,19 @@ class SoundDeviceAudioSource:  # implements AudioSourcePort
 
 ### §5.1 Interfaces / signatures
 ```python
-@dataclass(frozen=True)
-class ModelProfileSpec: profile: EngineProfile; dirname: str; beam_size: int; ram_hint_gb: float
+@dataclass(frozen=True, slots=True)
+class ModelProfileSpec: profile: EngineProfile; dirname: str; beam_size: int; ram_hint_gb: float; model_id: str = ""; compute_type: str = "int8"; prompt_version: str = ...; initial_prompt: str = ...
 
 class OfflineWhisperEngine:  # implements SpeechTranscriberPort (variation point)
-    def __init__(self, models_dir: Path) -> None: ...
+    def __init__(self, models_dir: Path, model_factory: WhisperModelFactory | None = None) -> None: ...
     def load_profile(self, profile: EngineProfile, cpu_threads: int = 4) -> None: ...
     def update_bias(self, glossary: Sequence[GlossaryEntry]) -> None: ...
     def transcribe(self, chunk: AudioChunk) -> str: ...
 ```
 ### §5.5 Errors and edge cases
-- **Strictly offline (`US-03`):** Always passes `local_files_only=True` to `WhisperModel`; missing local weights raise `ModelLoadError` (never fetches from Hugging Face at runtime).
+- **Strictly offline (`US-03`):** Validates local files (`find_missing_model_files`) and always passes `local_files_only=True` to `WhisperModel`; missing/corrupt local weights raise `ModelLoadError` (never fetches from Hugging Face at runtime).
 - **Biasing & stability:** Passes `language="ml"`, `vad_filter=False`, `condition_on_previous_text=False`, `prefix=None`, legal ML+EN `initial_prompt`, and top `60` glossary terms in `hotwords`.
-- **M1 Spike note:** `BALANCED` (`large-v3-turbo-ct2`, `int8`, `beam_size=1`) vs `FAST_LOW_RAM` (`small`, `int8`, `beam_size=2`) benchmarked on target 8 GB CPU PC in M1 to confirm ~2–3s cadence.
+- **Pinned profiles:** `PROFILE_CATALOG` pins `BALANCED` (`large-v3-turbo-ct2`, `int8`, `beam_size=1`) and `FAST_LOW_RAM` (`small`, `int8`, `beam_size=2`) with `LEGAL_INITIAL_PROMPT` (`v1.0.0`); fixture eval in `tests/asr/`, target-PC soak in M2.
 
 ---
 
@@ -329,23 +330,23 @@ class TextGlossaryProcessor:  # implements TextProcessorPort
 ```
 ### §6.5 Errors and edge cases
 - **NFC & Voice-Undo block:** Normalizes Whisper text to Unicode `NFC`. `parse_isolated_command` matches exact stripped token only when `is_pause_isolated=True`; `"undo"` is absent from `VoiceCommand` so spoken `"undo"` never deletes text (`S-03`).
-- **Inflection safety (`S-09`):** `GlossaryMatcher` sorts variants longest-first, applies `\b...\b` for English targets and leading-boundary `(?<![\u0D00-\u0D7FA-Za-z0-9_])` for Malayalam stems so `"ഹർജ്ജിയിൽ"` -> `"ഹർജിയിൽ"` while `"ഹർജി"` leaves `"ഹർജിയിൽ"` / `"ഹർജിക്കാരൻ"` intact.
+- **Inflection safety (`S-09`):** `GlossaryMatcher` sorts variants longest-first, applies trailing boundary on English/non-ML targets and leading-boundary `(?<![\u0D00-\u0D7FA-Za-z0-9_\u200C\u200D])` for Malayalam stems so `"ഹർജ്ജിയിൽ"` -> `"ഹർജിയിൽ"` while `"ഹർജി"` leaves `"ഹർജിയിൽ"` / `"ഹർജിക്കാരൻ"` intact.
 
 ---
 
 ## §7 M6 · MS Word Focus Guard & Formatting Bridge
 - **Responsibility:** Lock active editable Word doc, whitelist `studio_hwnd`, pause on focus loss/modals/Read-Only/selections, type mixed-script Unicode runs, apply forward-only presets, and verify single in-RAM Undo.
-- **Path(s):** `src/word/` (`focus_guard.py`, `formatting.py`, `com_bridge.py`)
+- **Path(s):** `src/word/` (`focus_guard.py`, `formatting.py`, `com_client.py`, `com_bridge.py`)
 - **Depends on:** `§1` (`WordTargetPort`, `LastInsertionRef`, `FormattingState`, `LayoutPreset`, `PauseReason`, `errors`).
 
 ### §7.1 Interfaces / signatures
 ```python
-class Win32FocusGuard:
+class Win32FocusGuard:  # wraps Win32Backend / CtypesWin32Backend
     def check(self, word_hwnd: int, word_pid: int, whitelisted: set[int]) -> PauseReason | None: ...
 
-class WordComBridge:  # implements WordTargetPort; must run on STA thread (pythoncom.CoInitialize)
-    def __init__(self, guard: Win32FocusGuard, installed_ml_fonts: set[str], installed_en_fonts: set[str]) -> None: ...
-    # implements all WordTargetPort methods (§1.1)
+class WordComBridge:  # implements WordTargetPort via WordComClient / PyWin32WordComClient (STA thread)
+    def __init__(self, guard: Win32FocusGuard, installed_ml_fonts: set[str], installed_en_fonts: set[str], com_client: WordComClient | None = None) -> None: ...
+    # implements all WordTargetPort methods (§1.1); delegates font/margin logic to formatting.py
 ```
 ### §7.4 Key sequence (Insert + Toolbar + Undo)
 ```mermaid
@@ -364,7 +365,7 @@ sequenceDiagram
 ```
 ### §7.5 Errors and edge cases
 - **Complex-script fonts:** Sets `Range.Font.NameBi`/`SizeBi`/`BoldBi` on `ScriptKind.MALAYALAM` and `Name`/`Size`/`Bold` on `ENGLISH`. Missing font (`"Meera"`, `"Rachana"`) falls back to `Noto Sans Malayalam` -> `Nirmala UI` (`Times New Roman` -> `Calibri`) with non-blocking warning (`S-08`).
-- **Modal / Protected View / Selection (`S-04`):** `not IsWindowEnabled(word_hwnd)`, `GetGUIThreadInfo` flags, `#32770` popup on `word_pid`, or `RPC_E_CALL_REJECTED (-2147418111)` triggers `WORD_MODAL_DIALOG`; `ProtectedViewWindows` or `ReadOnly` triggers `WORD_READ_ONLY`; `Selection.Start != Selection.End` triggers `WORD_SELECTION_ACTIVE`.
+- **Modal / Protected View / Selection (`S-04`):** `not IsWindowEnabled(word_hwnd)`, `GetGUIThreadInfo` flags, `#32770` popup on `word_pid`, or `MODAL_HRESULTS` (`RPC_E_CALL_REJECTED` / `RPC_E_SERVERCALL_RETRYLATER`) triggers `WORD_MODAL_DIALOG`; `ProtectedViewWindows` or `ReadOnly` triggers `WORD_READ_ONLY`; `Selection.Start != Selection.End` triggers `WORD_SELECTION_ACTIVE`.
 - **Manual-edit Undo guard (`S-03`):** If `doc.Range(start, end).Text != expected_text` or cursor moved away, raises `UndoConflictError` (`"Use Word Ctrl+Z"`) and clears `LastInsertionRef` without deleting.
 - **Forward-only presets (`S-07`):** Configures `PageSetup` margins at section level and applies line spacing/font/numbering strictly from `Selection.Range` forward, preserving existing cause-titles.
 
@@ -372,7 +373,7 @@ sequenceDiagram
 
 ## §8 M7 · Local Config, Presets & Backup Store
 - **Responsibility:** Persist presets and glossary locally via atomic writes, recover defaults on startup corruption, validate/normalize keys, and export/import portable JSON backups with batch conflict preview.
-- **Path(s):** `src/store/` (`atomic_io.py`, `validation.py`, `backup.py`, `json_store.py`)
+- **Path(s):** `src/store/` (`atomic_io.py`, `validation.py`, `json_store.py`; `backup.py` M2 T-09)
 - **Depends on:** `§1` (`ConfigStorePort`, `models`, `errors`).
 
 ### §8.3 Data / schema owned (Zero dictated text or audio ever stored)
@@ -400,29 +401,30 @@ erDiagram
 ```
 ### §8.1 Interfaces / signatures
 ```python
-def atomic_write_json(path: Path, data: BaseModel) -> None: ... # write tmp -> fsync -> os.replace; cleanup on OSError
-def normalize_key(value: str) -> str: ...                        # re.sub(r"[.\s]+", "", value).casefold()
-class JsonConfigGlossaryStore:  # implements ConfigStorePort
+def atomic_write_json(path: Path, data: BaseModel) -> None: ... # write tmp -> fsync -> os.replace; cleanup_temp_files()
+def normalize_key(value: str) -> str: ...                        # NFC + re.sub(r"[.\s]+", "", ...).casefold()
+class JsonConfigGlossaryStore:  # implements ConfigStorePort (studio_store.json, PersistedStore schema_version=2)
     def __init__(self, data_dir: Path, defaults_dir: Path) -> None: ...
 ```
 ### §8.5 Errors and edge cases
-- **Corruption (`S-13`):** Invalid JSON/schema on `load_all()` loads `assets/defaults/*.json`, writes clean store, and returns warning string.
-- **Duplicates & blanks (`S-09`):** Blank inputs or matching `normalize_key` (`"CrPC"` == `"crpc"`, `"I.A."` == `"IA"`) raise `ValidationError` without overwriting.
-- **USB / Corrupt backup (`S-11`):** Export `OSError` deletes partial `.tmp` and raises `BackupError`; Import validates `BackupPayload(extra="forbid")` before touching local state.
+- **Corruption & migration (`S-13`):** `parse_and_migrate_store()` upgrades v0/v1 schemas to `v2`; invalid JSON/schema on `load_all()` loads `assets/defaults/*.json`, writes clean store, and returns warning string.
+- **Duplicates, blanks & built-in reset (`S-09`):** Blank/control-char inputs or matching `normalize_key` (`"CrPC"` == `"crpc"`, `"I.A."` == `"IA"`) raise `ValidationError` without overwriting; resetting a built-in validates its default name/key against remaining items to block custom collisions.
+- **USB / Corrupt backup (`S-11`, M2 T-09):** Export/preview/apply methods raise `BackupError("Not implemented until T-09")` in M1; M2 `T-09` adds `backup.py` with `.tmp` cleanup and `BackupPayload(extra="forbid")` validation.
 
 ---
 
 ## §9 App Composition Root & Threading
-- **Responsibility:** Initialize UTF-8, single-instance guard, `QThread` workers (`AudioWorker`, `AsrWorker`, STA `WordComWorker`), and wire `§2`–`§8` in one container.
-- **Path(s):** `src/app/` (`workers.py`, `container.py`, `main.py`)
+- **Responsibility:** Initialize UTF-8, logging, high-DPI Qt app, `QThread` workers (`AudioWorker`, `AsrWorker`, STA `WordComWorker` / `StaWordProxy`), and wire `§2`–`§8` in `AppContainer`.
+- **Path(s):** `src/app/` (`container.py`, `_adapters.py`, `workers.py`, `_word_worker.py`, `main.py`)
 - **Depends on:** `§1`–`§8` (concrete composition root).
 
 ### §9.1 Interfaces / signatures
 ```python
-class WordComWorker(QObject):  # runs in QThread; calls pythoncom.CoInitialize() / CoUninitialize()
-    ...
-def build_container(env: AppEnvSettings) -> AppContainer: ...  # wires §2..§8 via §1 Protocols
-def main() -> int: ...                                         # sets PYTHONUTF8=1, high-DPI Qt app, launches StudioMainWindow
+class WordComWorker(QObject): ...  # _word_worker.py: _StaComThread runs CoInitialize/CoUninitialize; StaWordProxy marshals WordTargetPort
+class AsrWorker(QObject): ...      # workers.py: queued ASR/NLP drain; paired with AudioWorker & SessionTimerController (150ms QTimer)
+class _CachedAsrAdapter: ...       # _adapters.py: caches (profile, cpu_threads) load + _UnavailableAudioSource / _ViewProxy / _WhitelistRelay
+def build_container(env: AppEnvSettings | None = None, *, backup_opener: Callable[[QWidget], None] | None = None, factories: AppFactories | None = None) -> AppContainer: ...
+def main() -> int: ...             # sets PYTHONUTF8=1, PassThrough high-DPI QApplication, deterministic container.shutdown()
 ```
 
 ---
@@ -444,3 +446,11 @@ def main() -> int: ...                                         # sets PYTHONUTF8
 ## Changes since last milestone
 | Milestone | Section | Change | Why | Ref |
 |---|---|---|---|---|
+| M1 | §0.2, §2–§4, §7, §9 | Split internal/private helper modules (`audio/_backend.py`, `word/com_client.py`, `dictation/{alerts,chunk_queue,config_sync,pipeline,word_actions}.py`, `ui/_studio_hwnds.py`, `ui/widgets/_session_parts.py`, `ui/dialogs/{_common,_preset_form}.py`, `app/{_word_worker,_adapters}.py`) | Keep modules focused, testable, and within strict complexity/statement caps | T-01..T-08 |
+| M1 | §2 | Added `_PopupHwndFilter` (`weakref` + `shiboken6.isValid` + `QTimer.singleShot(0)` coalescing) and `StudioMainWindow(..., *, on_open_backup=None)` hook | Prevent mid-teardown child access while syncing popup HWNDs and keeping `BackupDialog` hook ready for M2 | T-01, T-05, T-08 |
+| M1 | §2 | Shared Unicode font filtering (`is_unicode_font_name`, `unique_fonts`, `ensure_combo_text`) and offscreen font loading in `src/ui/theme.py` | Filter legacy `ML-TT`/`FML-` fonts consistently across `FormattingPanel` and `PresetsDialog` (`_preset_form.py`) | T-05, T-06 |
+| M1 | §3 | Split coordinator helpers and discarded queued/buffered audio on `UNSAFE_WORD_PAUSE_REASONS` (`pause()` drains only safe/user pauses) | Prevent buffered audio from draining into an unfocused, modal, Read-Only, or closed Word window | T-07 |
+| M1 | §5, §6 | Pinned `PROFILE_CATALOG` (`v1.0.0` prompt, `find_missing_model_files`) and added ZWNJ/ZWJ (`\u200C\u200D`) to `GlossaryMatcher` boundary chars | Validate local weights strictly offline and preserve Malayalam conjunct/chillu inflections | T-03, T-04 |
+| M1 | §7 | Isolated `pywin32` COM calls into `PyWin32WordComClient` (`com_client.py`) and added `RPC_E_SERVERCALL_RETRYLATER` to `MODAL_HRESULTS` | Enable pure-Python `WordComClient` tests and pause cleanly on Word server-busy modal rejections | T-05 |
+| M1 | §8 | Upgraded `PersistedStore` to `schema_version=2` (`parse_and_migrate_store`), enforced built-in reset collision validation, and kept `backup.py`/`backup_dialog.py` deferred | Migrate v0/v1 stores cleanly, block built-in reset collisions with custom entries, and keep backup scoped to M2 `T-09` | T-06 |
+| M1 | §9 | Added `_CachedAsrAdapter`, `_UnavailableAudioSource`, `_ViewProxy`, `_WhitelistRelay`, and `AppFactories` in `src/app/`; deferred single-instance mutex | Prevent duplicate Whisper startup loads, survive missing local models/VAD safely, and wire deterministic shutdown | T-01, T-08 |
