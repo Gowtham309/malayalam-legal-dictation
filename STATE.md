@@ -14,10 +14,10 @@ conco# STATE — malayalam-legal-dictation
 | Runners | off |
 | Owner mode | developer |
 | Size | medium · signals: AI/ML, external services · 5 stories |
-| Milestone | M2 · Optional Zero-Cost Online Fallback, Second-PC Backup & 45-Min Stability Readiness (1/2 tasks) |
-| Next step | T-10 · implement |
+| Milestone | M2 complete (2/2 tasks · 10/10 total) — Stage 8 · Handover |
+| Next step | Stage 8 · Known minors sweep, Production check, Architecture/Walkthrough/Owner docs & Fresh-clone check |
 | Started | 2026-11-29 17:43 +05:30 · Budget 0 |
-| Last updated | 2026-12-01 23:06 +05:30 |
+| Last updated | 2026-12-01 23:39 +05:30 |
 
 ## Config
 - Owner: Gowtham

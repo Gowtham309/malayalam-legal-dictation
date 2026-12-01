@@ -147,11 +147,11 @@ Frozen: pyproject.toml, uv.lock, .env.example, .secrets.baseline, .gitattributes
 - Depends on: T-08, T-09
 - Files: src/app/container.py, packaging/*, scripts/build_exe.py, README.md, tests/e2e/test_m2_readiness.py
 - Context: SPEC US-01..US-05, §9, §12, §13 · LLD §0, §5, §9 · files: docs/CONVENTIONS.md, src/domain/*, src/app/container.py, src/asr/profile_catalog.py, src/ui/dialogs/backup_dialog.py, tests/conftest.py, tests/e2e/test_m2_readiness.py
-- Status: In progress
+- Status: Done
 - Acceptance criteria:
-  - [ ] `src/app/container.py` wires `BackupDialog` into `StudioMainWindow` and refreshes ASR `update_bias`, NLP `set_glossary`, and `FormattingBar` presets immediately after backup import (verifying missing `"Rachana"` font fallback on second-PC preset selection) `(S-11)`.
-  - [ ] `packaging/` (`PyInstaller --onedir --noconsole` spec) and `scripts/build_exe.py` bundle the Windows desktop app cleanly (`--dry-run`/spec test verified), and `README.md` documents exact fresh-clone install/launch commands, packaged start command, offline privacy guarantee, and SPEC §13 backup/wipe behavior `(G-03) (G-06) (G-L3)`.
-  - [ ] Accelerated 45-minute soak test in `tests/e2e/test_m2_readiness.py` exercises 40s silence gaps, 15s unbroken speech splits, `Pause`/`Stop` flushes, CPU-lag bursts, and mic unplug/replug with flat memory (`queue <= 3`), and runs the integrated ASR+NLP fixed eval check `(S-06) (G-M1)`.
-  - [ ] Blocked-network audit (`socket` outbound guard) proves strictly offline startup/runtime with zero dead online controls (`S-10`) `(G-L1)`, and disk + log audit after 40-minute confidential dictation confirms 0 bytes of client names, transcripts, `expected_text`, or audio written anywhere on disk or logs `(S-12) (G-M5)`.
-  - [ ] Full `scripts/check.sh` passes with `>= 80%` test coverage across `src`.
-- Result: —
+  - [x] `src/app/container.py` wires `BackupDialog` into `StudioMainWindow` and refreshes ASR `update_bias`, NLP `set_glossary`, and `FormattingBar` presets immediately after backup import (verifying missing `"Rachana"` font fallback on second-PC preset selection) `(S-11)`.
+  - [x] `packaging/` (`PyInstaller --onedir --noconsole` spec) and `scripts/build_exe.py` bundle the Windows desktop app cleanly (`--dry-run`/spec test verified), and `README.md` documents exact fresh-clone install/launch commands, packaged start command, offline privacy guarantee, and SPEC §13 backup/wipe behavior `(G-03) (G-06) (G-L3)`.
+  - [x] Accelerated 45-minute soak test in `tests/e2e/test_m2_readiness.py` exercises 40s silence gaps, 15s unbroken speech splits, `Pause`/`Stop` flushes, CPU-lag bursts, and mic unplug/replug with flat memory (`queue <= 3`), and runs the integrated ASR+NLP fixed eval check `(S-06) (G-M1)`.
+  - [x] Blocked-network audit (`socket` outbound guard) proves strictly offline startup/runtime with zero dead online controls (`S-10`) `(G-L1)`, and disk + log audit after 40-minute confidential dictation confirms 0 bytes of client names, transcripts, `expected_text`, or audio written anywhere on disk or logs `(S-12) (G-M5)`.
+  - [x] Full `scripts/check.sh` passes with `>= 80%` test coverage across `src`.
+- Result: ✅ 5/5 goals · 7/7 M2 readiness tests (319/319 passed, 94.00% cov) · 0 critical, 0 major · Cost: not tracked on Antigravity

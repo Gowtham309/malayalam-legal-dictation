@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import logging
 from collections.abc import Callable
 from contextlib import ExitStack, suppress
@@ -11,28 +10,20 @@ from typing import cast
 
 from PySide6.QtWidgets import QMainWindow, QWidget
 
+from src.app import _adapters as _ad
 from src.app import workers
-from src.app._adapters import (
-    _CachedAsrAdapter,
-    _ResolvedPorts,
-    _ViewProxy,
-    _WhitelistRelay,
-    cleanup_startup,
-    connect_whitelist_signal,
-    init_asr_audio,
-    installed_font_sets,
-    resolve_app_dirs,
-)
 from src.asr import OfflineWhisperEngine
 from src.audio import SileroOnnxVadRunner, SoundDeviceAudioSource, VadSegmenter
 from src.dictation import DictationCoordinator
 from src.domain import enums, errors, models, ports
 from src.nlp import TextGlossaryProcessor
 from src.store import JsonConfigGlossaryStore
+from src.ui.dialogs.backup_dialog import BackupDialog
 from src.ui.studio_window import StudioMainWindow
 from src.word import Win32FocusGuard, WordComBridge
 
 _LOGGER = logging.getLogger(__name__)
+_ViewFn = Callable[[ports.DictationControllerPort, ports.ConfigStorePort], ports.StudioViewPort]
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,10 +36,7 @@ class AppFactories:
     word: ports.WordTargetPort | None = None
     store: ports.ConfigStorePort | None = None
     view: ports.StudioViewPort | None = None
-    view_factory: (
-        Callable[[ports.DictationControllerPort, ports.ConfigStorePort], ports.StudioViewPort]
-        | None
-    ) = None
+    view_factory: _ViewFn | None = None
     com_init: Callable[[], None] | None = None
     com_uninit: Callable[[], None] | None = None
 
@@ -70,7 +58,7 @@ class AppContainer:
     timer_controller: workers.SessionTimerController
     backup_opener: Callable[[QWidget], None] | None = None
     startup_alert: models.SafetyAlert | None = None
-    _whitelist_relay: _WhitelistRelay | None = field(default=None, repr=False)
+    _whitelist_relay: _ad._WhitelistRelay | None = field(default=None, repr=False)
     _shutdown_done: bool = field(default=False, init=False, repr=False)
 
     @property
@@ -113,19 +101,14 @@ def _build_view(
         return cfg.view
     if cfg.view_factory is not None:
         view = cfg.view_factory(controller, store)
-    elif "on_open_backup" in inspect.signature(StudioMainWindow.__init__).parameters:
-        return cast(
-            ports.StudioViewPort,
-            StudioMainWindow(controller, store, on_open_backup=backup_opener),
-        )
-    else:
-        view = cast(ports.StudioViewPort, StudioMainWindow(controller, store))
-    if backup_opener is not None and callable(setter := getattr(view, "set_backup_opener", None)):
-        setter(backup_opener)
-    return view
+        if backup_opener and callable(setter := getattr(view, "set_backup_opener", None)):
+            setter(backup_opener)
+        return view
+    win = StudioMainWindow(controller, store, on_open_backup=backup_opener)
+    return cast(ports.StudioViewPort, win)
 
 
-def _sync_initial_view(view: ports.StudioViewPort, p: _ResolvedPorts, can_undo: bool) -> None:
+def _sync_initial_view(view: ports.StudioViewPort, p: _ad._ResolvedPorts, can_undo: bool) -> None:
     if p.startup_alert is None:
         view.on_session_state(enums.SessionState.IDLE, None)
     view.on_formatting_changed(p.formatting, p.warnings[0] if p.warnings else None)
@@ -134,31 +117,27 @@ def _sync_initial_view(view: ports.StudioViewPort, p: _ResolvedPorts, can_undo: 
     view.on_undo_available(can_undo)
 
 
-def _build_ports(env: models.AppEnvSettings, cfg: AppFactories) -> _ResolvedPorts:
-    defaults_dir, models_dir = resolve_app_dirs(env)
+def _build_ports(env: models.AppEnvSettings, cfg: AppFactories) -> _ad._ResolvedPorts:
+    defaults_dir, models_dir = _ad.resolve_app_dirs(env)
     store = cfg.store or JsonConfigGlossaryStore(env.resolve_data_dir(), defaults_dir)
     settings, _presets, glossary, warnings = store.load_all()
     nlp = cfg.nlp or TextGlossaryProcessor(glossary)
     nlp.set_glossary(glossary)
     raw_asr = cfg.asr or OfflineWhisperEngine(models_dir)
-    asr: ports.SpeechTranscriberPort = (
-        raw_asr if isinstance(raw_asr, _CachedAsrAdapter) else _CachedAsrAdapter(raw_asr)
-    )
-    raw_audio, startup_alert = init_asr_audio(
+    asr = raw_asr if isinstance(raw_asr, _ad._CachedAsrAdapter) else _ad._CachedAsrAdapter(raw_asr)
+    raw_audio, alert = _ad.init_asr_audio(
         asr,
         settings,
         glossary,
         cfg.audio,
         lambda: SoundDeviceAudioSource(VadSegmenter(SileroOnnxVadRunner())),
     )
-    return _ResolvedPorts(store, nlp, asr, raw_audio, settings.formatting, warnings, startup_alert)
+    return _ad._ResolvedPorts(store, nlp, asr, raw_audio, settings.formatting, warnings, alert)
 
 
 def _start_word_runtime(cfg: AppFactories) -> tuple[workers.WordComWorker, workers.StaWordProxy]:
-    ml_fonts, en_fonts = installed_font_sets()
-    raw_word: ports.WordTargetPort = cfg.word or WordComBridge(
-        Win32FocusGuard(), ml_fonts, en_fonts
-    )
+    ml_fonts, en_fonts = _ad.installed_font_sets()
+    raw_word = cfg.word or WordComBridge(Win32FocusGuard(), ml_fonts, en_fonts)
     word_worker = workers.WordComWorker(
         cfg.com_init or workers.default_com_init, cfg.com_uninit or workers.default_com_uninit
     )
@@ -168,11 +147,11 @@ def _start_word_runtime(cfg: AppFactories) -> tuple[workers.WordComWorker, worke
 
 
 def _wire_runtime(
-    p: _ResolvedPorts, word_proxy: workers.StaWordProxy
+    p: _ad._ResolvedPorts, word_proxy: workers.StaWordProxy
 ) -> tuple[
     workers.AsrWorker,
     workers.AudioWorker,
-    _ViewProxy,
+    _ad._ViewProxy,
     DictationCoordinator,
     workers.SessionTimerController,
 ]:
@@ -183,7 +162,7 @@ def _wire_runtime(
 
     asr_worker = workers.AsrWorker(_process_next)
     audio_worker = workers.AudioWorker(p.audio, asr_worker.notify_chunk_available)
-    view_proxy = _ViewProxy()
+    view_proxy = _ad._ViewProxy()
     coordinator = DictationCoordinator(
         audio_worker, p.asr, p.nlp, word_proxy, p.store, cast(ports.StudioViewPort, view_proxy)
     )
@@ -195,29 +174,101 @@ def _wire_runtime(
     return asr_worker, audio_worker, view_proxy, coordinator, timer
 
 
+def _active_preset_id(
+    store: ports.ConfigStorePort, panel: object, presets: list[models.LayoutPreset]
+) -> str:
+    combo = getattr(panel, "preset_combo", None)
+    cur = combo.currentData() if combo is not None else None
+    if isinstance(cur, str) and cur in {preset.id for preset in presets}:
+        return cur
+    with suppress(errors.DomainError):
+        return store.load_all()[0].active_preset_id
+    return presets[0].id if presets else ""
+
+
+def _apply_backup_import(
+    p: _ad._ResolvedPorts,
+    coordinator: DictationCoordinator,
+    target_view: object,
+    presets: list[models.LayoutPreset],
+    glossary: list[models.GlossaryEntry],
+) -> None:
+    p.nlp.set_glossary(glossary)
+    try:
+        p.asr.update_bias(glossary)
+    except errors.DomainError as exc:
+        _LOGGER.warning("event=backup_asr_bias_failed error_code=%s", exc.code)
+    if (panel := getattr(target_view, "_preset_panel", None)) is not None:
+        if callable(set_presets := getattr(panel, "set_presets", None)):
+            set_presets(presets, _active_preset_id(p.store, panel, presets))
+        if callable(set_glossary := getattr(panel, "set_glossary", None)):
+            set_glossary(glossary)
+    try:
+        with suppress(errors.ModelLoadError):
+            coordinator.reload_config()
+    except errors.DomainError as exc:
+        _LOGGER.warning("event=backup_reload_warning error_code=%s", exc.code)
+
+
+def _make_default_backup_opener(
+    p: _ad._ResolvedPorts,
+    coordinator: DictationCoordinator,
+    view_ref: list[ports.StudioViewPort],
+) -> Callable[[QWidget], None]:
+    def _open_backup(parent: QWidget) -> None:
+        dialog = BackupDialog(p.store, parent=parent)
+
+        def _on_imported(
+            presets: list[models.LayoutPreset], glossary: list[models.GlossaryEntry]
+        ) -> None:
+            target = view_ref[0] if view_ref else parent
+            _apply_backup_import(p, coordinator, target, presets, glossary)
+
+        dialog.backup_imported.connect(_on_imported)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
+    return _open_backup
+
+
+def _attach_and_reload(
+    view_proxy: _ad._ViewProxy,
+    view: ports.StudioViewPort,
+    relay: _ad._WhitelistRelay,
+    coordinator: DictationCoordinator,
+    asr_worker: workers.AsrWorker,
+) -> None:
+    view_proxy.attach(view)
+    _ad.connect_whitelist_signal(view, relay)
+    with suppress(errors.ModelLoadError):
+        coordinator.reload_config()
+    asr_worker.start()
+
+
 def _assemble_container(
     env: models.AppEnvSettings,
     cfg: AppFactories,
-    p: _ResolvedPorts,
+    p: _ad._ResolvedPorts,
     backup_opener: Callable[[QWidget], None] | None,
 ) -> AppContainer:
     word_worker, word_proxy = _start_word_runtime(cfg)
     asr_worker: workers.AsrWorker | None = None
     timer: workers.SessionTimerController | None = None
     view: ports.StudioViewPort | None = None
-    relay = _WhitelistRelay(word_proxy, word_worker)
+    relay = _ad._WhitelistRelay(word_proxy, word_worker)
+    view_ref: list[ports.StudioViewPort] = []
     try:
         asr_worker, audio_worker, view_proxy, coordinator, timer = _wire_runtime(p, word_proxy)
-        view = _build_view(cfg, coordinator, p.store, backup_opener)
-        view_proxy.attach(view)
-        connect_whitelist_signal(view, relay)
-        with suppress(errors.ModelLoadError):
-            coordinator.reload_config()
-        asr_worker.start()
+        opener = backup_opener or _make_default_backup_opener(p, coordinator, view_ref)
+        view = _build_view(cfg, coordinator, p.store, opener)
+        view_ref.append(view)
+        _attach_and_reload(view_proxy, view, relay, coordinator, asr_worker)
         _sync_initial_view(view, p, word_proxy.can_undo())
         timer.start()
     except BaseException:
-        cleanup_startup(relay, word_worker, asr_worker, timer, view)
+        _ad.cleanup_startup(relay, word_worker, asr_worker, timer, view)
         raise
     return AppContainer(
         env,
@@ -231,7 +282,7 @@ def _assemble_container(
         word_worker,
         asr_worker,
         timer,
-        backup_opener,
+        opener,
         p.startup_alert,
         relay,
     )
