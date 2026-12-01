@@ -91,28 +91,28 @@ Frozen: pyproject.toml, uv.lock, .env.example, .secrets.baseline, .gitattributes
 ### T-06 · Local legal glossary & layout presets manager with atomic JSON & crash recovery
 - Owner: backend-coder, frontend-coder
 - Depends on: T-01
-- Files: src/store/__init__.py, src/store/atomic_io.py, src/store/validation.py, src/store/json_store.py, src/ui/dialogs/_common.py, src/ui/dialogs/_preset_form.py, src/ui/dialogs/presets_dialog.py, src/ui/dialogs/glossary_dialog.py, tests/store/test_json_store.py, tests/ui/test_presets_glossary_dialogs.py
+- Files: src/store/__init__.py, src/store/atomic_io.py, src/store/validation.py, src/store/json_store.py, src/ui/theme.py, src/ui/widgets/formatting_bar.py, src/ui/dialogs/_common.py, src/ui/dialogs/_preset_form.py, src/ui/dialogs/presets_dialog.py, src/ui/dialogs/glossary_dialog.py, tests/store/test_json_store.py, tests/ui/test_presets_glossary_dialogs.py
 - Context: SPEC US-04, US-05, §13 · LLD §1, §2, §8 · files: docs/CONVENTIONS.md, src/domain/*, src/store/*, src/ui/dialogs/presets_dialog.py, src/ui/dialogs/glossary_dialog.py, assets/defaults/*, tests/conftest.py, tests/store/test_json_store.py, tests/ui/test_presets_glossary_dialogs.py
-- Status: In progress
+- Status: Done
 - Acceptance criteria:
-  - [ ] `JsonConfigGlossaryStore` persists `AppSettings`, `LayoutPreset`s, and `GlossaryEntry`s (standalone terms and directional `spoken_variants -> canonical` aliases, with editable/resettable built-in starters) via temp-file + `fsync` + `os.replace`, surviving reopen/restart while never storing dictated text or audio `(S-09) (S-12) (G-02)`.
-  - [ ] Supports schema-versioned loading/migration that preserves existing user presets and glossary entries across version updates without data loss `(G-L2)`.
-  - [ ] Rejects blank/whitespace-only or oversized/invalid entries (`ValidationError`) and normalized duplicate keys (`normalize_key`: `"CrPC"` == `"crpc"`, `"I.A."` == `"IA"`) without overwriting existing items, displaying inline validation warnings in `PresetsDialog` and `GlossaryDialog` `(S-09) (G-05)`.
-  - [ ] On startup JSON/schema corruption (simulated power outage), falls back cleanly to `assets/defaults/*.json`, writes a clean store, and surfaces a plain-word warning alert without crashing `(S-13) (G-01)`.
-- Result: —
+  - [x] `JsonConfigGlossaryStore` persists `AppSettings`, `LayoutPreset`s, and `GlossaryEntry`s (standalone terms and directional `spoken_variants -> canonical` aliases, with editable/resettable built-in starters) via temp-file + `fsync` + `os.replace`, surviving reopen/restart while never storing dictated text or audio `(S-09) (S-12) (G-02)`.
+  - [x] Supports schema-versioned loading/migration that preserves existing user presets and glossary entries across version updates without data loss `(G-L2)`.
+  - [x] Rejects blank/whitespace-only or oversized/invalid entries (`ValidationError`) and normalized duplicate keys (`normalize_key`: `"CrPC"` == `"crpc"`, `"I.A."` == `"IA"`) without overwriting existing items, displaying inline validation warnings in `PresetsDialog` and `GlossaryDialog` `(S-09) (G-05)`.
+  - [x] On startup JSON/schema corruption (simulated power outage), falls back cleanly to `assets/defaults/*.json`, writes a clean store, and surfaces a plain-word warning alert without crashing `(S-13) (G-01)`.
+- Result: ✅ 4/4 goals · 52/52 new store/UI tests (195/195 passed, 96.23% cov) · 0 critical, 0 major · Cost: not tracked on Antigravity
 
 ### T-07 · Dictation session coordinator, bounded RAM queue, CPU-lag badge & SessionBar UI
 - Owner: backend-coder, frontend-coder
 - Depends on: T-01
-- Files: src/dictation/*, src/ui/widgets/session_bar.py, tests/dictation/*, tests/ui/test_session_bar.py
+- Files: src/dictation/*, src/ui/widgets/session_bar.py, src/ui/widgets/_session_parts.py, tests/dictation/*, tests/ui/test_session_bar.py
 - Context: SPEC US-01, US-02, US-03 · LLD §1, §2, §3 · files: docs/CONVENTIONS.md, src/domain/*, src/dictation/*, src/ui/widgets/session_bar.py, tests/conftest.py, tests/dictation/*, tests/ui/test_session_bar.py
-- Status: In progress
+- Status: Done
 - Acceptance criteria:
-  - [ ] `DictationCoordinator` manages `IDLE` → `LISTENING` → `PAUSED` → `STOPPED`, locks the active Word document on `Start`/`Resume`, runs 150 ms `poll_word_guard()`, pauses cleanly (preserving `LastInsertionRef`) on any `PauseReason` or `MicDisconnectedError`, flushes in-flight audio on `Pause`, flushes then clears audio buffers and `LastInsertionRef` on `Stop`, and refreshes glossary/presets into ASR/NLP on session start/reload `(S-04) (S-06) (G-01)`.
-  - [ ] Caps the in-RAM chunk queue at `<= 3`, surfaces the non-blocking CPU-lag badge (`view.on_cpu_lag(True, 3, ms)`) during CPU spikes, clears it once latency `< 3200 ms` and queue `<= 1`, and catches ASR/Word `DomainError`s as plain-word `SafetyAlert`s without crashing `(S-06) (G-01) (G-M3)`.
-  - [ ] Emits structured `logging` (`key=value` for state, latencies, queue depth, error codes only) with zero dictated text, ASR transcripts, `expected_text`, or audio logged or spilled to disk `(S-12) (G-M5)`.
-  - [ ] `SessionBar` widget renders `Start`/`Pause`/`Stop` buttons, live mic RMS indicator, static `"Offline · Local CPU"` badge (zero online toggles/login prompts), CPU-lag badge, and clear safety alert banners `(S-06) (S-10)`.
-- Result: —
+  - [x] `DictationCoordinator` manages `IDLE` → `LISTENING` → `PAUSED` → `STOPPED`, locks the active Word document on `Start`/`Resume`, runs 150 ms `poll_word_guard()`, pauses cleanly (preserving `LastInsertionRef`) on any `PauseReason` or `MicDisconnectedError`, flushes in-flight audio on `Pause`, flushes then clears audio buffers and `LastInsertionRef` on `Stop`, and refreshes glossary/presets into ASR/NLP on session start/reload `(S-04) (S-06) (G-01)`.
+  - [x] Caps the in-RAM chunk queue at `<= 3`, surfaces the non-blocking CPU-lag badge (`view.on_cpu_lag(True, 3, ms)`) during CPU spikes, clears it once latency `< 3200 ms` and queue `<= 1`, and catches ASR/Word `DomainError`s as plain-word `SafetyAlert`s without crashing `(S-06) (G-01) (G-M3)`.
+  - [x] Emits structured `logging` (`key=value` for state, latencies, queue depth, error codes only) with zero dictated text, ASR transcripts, `expected_text`, or audio logged or spilled to disk `(S-12) (G-M5)`.
+  - [x] `SessionBar` widget renders `Start`/`Pause`/`Stop` buttons, live mic RMS indicator, static `"Offline · Local CPU"` badge (zero online toggles/login prompts), CPU-lag badge, and clear safety alert banners `(S-06) (S-10)`.
+- Result: ✅ 4/4 goals · 73/73 new dictation/UI tests (216/216 passed, 96.88% cov) · 0 major, 2 minor · Cost: not tracked on Antigravity
 
 ### T-08 · M1 end-to-end composition root, QThread workers & live offline dictation wire-up
 - Owner: backend-coder, frontend-coder

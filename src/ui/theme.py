@@ -6,6 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -259,3 +260,33 @@ def init_panel(frame: QFrame, title: str, subtitle: str = "") -> QVBoxLayout:
     divider.setObjectName("panel_divider")
     layout.addWidget(divider)
     return layout
+
+
+_LEGACY_FONT_PREFIXES: tuple[str, ...] = ("ML-TT", "FML-", "MLW-TT", "KARTHIKA-ML")
+
+
+def is_unicode_font_name(name: str) -> bool:
+    """Return True if a font family name is non-empty and not a legacy ASCII/ML-TT font."""
+    upper = name.strip().upper()
+    return bool(upper) and not upper.startswith(_LEGACY_FONT_PREFIXES)
+
+
+def unique_fonts(preferred: list[str], discovered: list[str]) -> list[str]:
+    """Return deduplicated Unicode font family names with preferred choices first."""
+    seen: set[str] = set()
+    items: list[str] = []
+    for name in [*preferred, *sorted(discovered)]:
+        cleaned = name.strip()
+        if is_unicode_font_name(cleaned) and cleaned not in seen:
+            seen.add(cleaned)
+            items.append(cleaned)
+    return items
+
+
+def ensure_combo_text(combo: QComboBox, value: str) -> None:
+    """Select value in combo, inserting it first if missing."""
+    idx = combo.findText(value)
+    if idx < 0:
+        combo.addItem(value)
+        idx = combo.findText(value)
+    combo.setCurrentIndex(idx)

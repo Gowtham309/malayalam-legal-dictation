@@ -22,11 +22,16 @@ from src.domain.constants import (
 )
 from src.domain.enums import Alignment
 from src.domain.models import FormattingState, GlossaryEntry, LayoutPreset
-from src.ui.theme import ensure_offscreen_fonts, init_panel, make_button
+from src.ui.theme import (
+    ensure_combo_text,
+    ensure_offscreen_fonts,
+    init_panel,
+    make_button,
+    unique_fonts,
+)
 
 _GLOSSARY_PREVIEW_COUNT = 5
 _FONT_SIZE_CHOICES: tuple[float, ...] = (10.0, 11.0, 12.0, 13.0, 14.0, 16.0, 18.0)
-_LEGACY_FONT_PREFIXES: tuple[str, ...] = ("ML-TT", "FML-", "MLW-TT", "KARTHIKA-ML")
 
 _ALIGNMENT_SPECS: tuple[tuple[Alignment, str], ...] = (
     (Alignment.LEFT, "Left"),
@@ -36,32 +41,8 @@ _ALIGNMENT_SPECS: tuple[tuple[Alignment, str], ...] = (
 )
 
 
-def _is_unicode_font_name(name: str) -> bool:
-    upper = name.strip().upper()
-    return bool(upper) and not upper.startswith(_LEGACY_FONT_PREFIXES)
-
-
 def _format_font_size(size_pt: float) -> str:
     return f"{float(size_pt):g} pt"
-
-
-def _unique_fonts(preferred: list[str], discovered: list[str]) -> list[str]:
-    seen: set[str] = set()
-    result: list[str] = []
-    for name in [*preferred, *sorted(discovered)]:
-        cleaned = name.strip()
-        if _is_unicode_font_name(cleaned) and cleaned not in seen:
-            seen.add(cleaned)
-            result.append(cleaned)
-    return result
-
-
-def _ensure_combo_value(combo: QComboBox, value: str) -> None:
-    idx = combo.findText(value)
-    if idx < 0:
-        combo.addItem(value)
-        idx = combo.findText(value)
-    combo.setCurrentIndex(idx)
 
 
 class FormattingPanel(QFrame):
@@ -91,7 +72,7 @@ class FormattingPanel(QFrame):
         ml_combo.setObjectName("ml_font_combo")
         ml_combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         ml_combo.addItems(
-            _unique_fonts(
+            unique_fonts(
                 [DEFAULT_MALAYALAM_FONT, FALLBACK_MALAYALAM_FONT, "Rachana", "Meera"],
                 QFontDatabase.families(QFontDatabase.WritingSystem.Malayalam),
             )
@@ -100,7 +81,7 @@ class FormattingPanel(QFrame):
         en_combo.setObjectName("en_font_combo")
         en_combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         en_combo.addItems(
-            _unique_fonts(
+            unique_fonts(
                 [DEFAULT_ENGLISH_FONT, FALLBACK_ENGLISH_FONT, "Arial", "Georgia"],
                 QFontDatabase.families(QFontDatabase.WritingSystem.Latin),
             )
@@ -152,12 +133,12 @@ class FormattingPanel(QFrame):
         self._formatting = fmt
         self._syncing = True
         try:
-            _ensure_combo_value(self.ml_font_combo, fmt.malayalam_font)
-            _ensure_combo_value(self.en_font_combo, fmt.english_font)
+            ensure_combo_text(self.ml_font_combo, fmt.malayalam_font)
+            ensure_combo_text(self.en_font_combo, fmt.english_font)
             size_text = _format_font_size(fmt.font_size_pt)
             if self.size_combo.findText(size_text) < 0:
                 self.size_combo.addItem(size_text, float(fmt.font_size_pt))
-            _ensure_combo_value(self.size_combo, size_text)
+            ensure_combo_text(self.size_combo, size_text)
             self.bold_btn.setChecked(fmt.bold)
             self.italic_btn.setChecked(fmt.italic)
             self.underline_btn.setChecked(fmt.underline)

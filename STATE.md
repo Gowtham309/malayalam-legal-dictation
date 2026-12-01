@@ -1,4 +1,4 @@
-# STATE — malayalam-legal-dictation
+conco# STATE — malayalam-legal-dictation
 
 > Source of truth for resuming. Updated after every task.
 
@@ -14,10 +14,10 @@
 | Runners | off |
 | Owner mode | developer |
 | Size | medium · signals: AI/ML, external services · 5 stories |
-| Milestone | M1 · Offline End-to-End Live Dictation, Word Safety & Local Data Foundation (5/8 tasks) |
-| Next step | T-06 · test+review · T-07 · test+review |
+| Milestone | M1 · Offline End-to-End Live Dictation, Word Safety & Local Data Foundation (7/8 tasks) |
+| Next step | T-08 & T-09 · implement |
 | Started | 2026-11-29 17:43 +05:30 · Budget 0 |
-| Last updated | 2026-11-30 17:05 +05:30 |
+| Last updated | 2026-12-01 14:35 +05:30 |
 
 ## Config
 - Owner: Gowtham
@@ -78,6 +78,8 @@ fixed; any left needs the owner's waiver.
 | T-05 | `src/word/focus_guard.py:63-111` | Configure `ctypes` `argtypes`/`restype` & `wintypes.HWND` | ≈3 min |
 | T-05 | `src/word/com_bridge.py:105,149,184` | Reuse snapshot between `check_guard` and `_require_snapshot` | ≈3 min |
 | T-05 | `src/word/com_client.py:124-130` | Re-raise `MODAL_HRESULTS` in `_try_protected_view_snapshot` | ≈1 min |
+| T-07 | `src/dictation/config_sync.py:93-98` | Pass live `on_alert` callback instead of stale `state` snapshot in `apply_preset` | ≈2 min |
+| T-07 | `src/dictation/coordinator.py:209-211` | Guard losing `_pause_with_reason` branch from emitting paused banner after stop/error | ≈2 min |
 
 ## Context additions
 Context gaps agents reported (`Context gap:` in a REPORT). The Orchestrator adds these to the
