@@ -9,9 +9,16 @@ from pydantic import TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
 
 from src.domain.enums import ConflictChoice
-from src.domain.errors import BackupError, StoreCorruptError, ValidationError
+from src.domain.errors import StoreCorruptError, ValidationError
 from src.domain.models import AppSettings, GlossaryEntry, ImportPreview, LayoutPreset
 from src.store.atomic_io import atomic_write_json, cleanup_temp_files
+from src.store.backup import (
+    DefaultIdSets,
+    build_import_preview,
+    export_backup_file,
+    merge_backup_items,
+    read_and_validate_backup,
+)
 from src.store.validation import (
     STORE_SCHEMA_VERSION,
     PersistedStore,
@@ -22,6 +29,7 @@ from src.store.validation import (
     validate_app_settings,
     validate_glossary_entry,
     validate_layout_preset,
+    validate_persisted_store,
 )
 
 STORE_FILENAME = "studio_store.json"
@@ -160,16 +168,24 @@ class JsonConfigGlossaryStore:
         if not self._loaded:
             self.load_all()
 
+    def _save_snapshot(
+        self,
+        *,
+        settings: AppSettings | None = None,
+        presets: list[LayoutPreset] | None = None,
+        glossary: list[GlossaryEntry] | None = None,
+    ) -> PersistedStore:
+        return PersistedStore(
+            schema_version=STORE_SCHEMA_VERSION,
+            settings=self._settings if settings is None else settings,
+            presets=list(self._presets) if presets is None else presets,
+            glossary=list(self._glossary) if glossary is None else glossary,
+        )
+
     def save_settings(self, settings: AppSettings) -> None:
         """Persist updated Studio preferences atomically."""
         self._ensure_loaded()
-        candidate = PersistedStore(
-            schema_version=STORE_SCHEMA_VERSION,
-            settings=validate_app_settings(settings),
-            presets=list(self._presets),
-            glossary=list(self._glossary),
-        )
-        self._persist_store(candidate)
+        self._persist_store(self._save_snapshot(settings=validate_app_settings(settings)))
 
     def upsert_preset(self, preset: LayoutPreset) -> list[LayoutPreset]:
         """Insert or update a layout preset while rejecting normalized duplicate names."""
@@ -178,13 +194,7 @@ class JsonConfigGlossaryStore:
         if clean.id in self._default_presets_by_id:
             clean = clean.model_copy(update={"is_builtin": True})
         ensure_unique_preset_name(clean, self._presets)
-        candidate = PersistedStore(
-            schema_version=STORE_SCHEMA_VERSION,
-            settings=self._settings,
-            presets=_upsert_by_id(self._presets, clean),
-            glossary=list(self._glossary),
-        )
-        self._persist_store(candidate)
+        self._persist_store(self._save_snapshot(presets=_upsert_by_id(self._presets, clean)))
         return list(self._presets)
 
     def delete_or_reset_preset(self, preset_id: str) -> list[LayoutPreset]:
@@ -198,13 +208,7 @@ class JsonConfigGlossaryStore:
             ensure_unique_preset_name(self._default_presets_by_id[clean_id], remaining)
         updated = _reset_or_delete_by_id(self._presets, self._default_presets_by_id, clean_id)
         next_settings = self._resolve_active_preset(updated, clean_id)
-        candidate = PersistedStore(
-            schema_version=STORE_SCHEMA_VERSION,
-            settings=next_settings,
-            presets=updated,
-            glossary=list(self._glossary),
-        )
-        self._persist_store(candidate)
+        self._persist_store(self._save_snapshot(settings=next_settings, presets=updated))
         return list(self._presets)
 
     def _resolve_active_preset(self, presets: list[LayoutPreset], deleted_id: str) -> AppSettings:
@@ -226,13 +230,7 @@ class JsonConfigGlossaryStore:
         if clean.id in self._default_glossary_by_id:
             clean = clean.model_copy(update={"is_builtin": True})
         ensure_unique_glossary_key(clean, self._glossary)
-        candidate = PersistedStore(
-            schema_version=STORE_SCHEMA_VERSION,
-            settings=self._settings,
-            presets=list(self._presets),
-            glossary=_upsert_by_id(self._glossary, clean),
-        )
-        self._persist_store(candidate)
+        self._persist_store(self._save_snapshot(glossary=_upsert_by_id(self._glossary, clean)))
         return list(self._glossary)
 
     def delete_or_reset_glossary(self, entry_id: str) -> list[GlossaryEntry]:
@@ -245,30 +243,39 @@ class JsonConfigGlossaryStore:
             remaining = [item for item in self._glossary if item.id != clean_id]
             ensure_unique_glossary_key(self._default_glossary_by_id[clean_id], remaining)
         updated = _reset_or_delete_by_id(self._glossary, self._default_glossary_by_id, clean_id)
-        candidate = PersistedStore(
-            schema_version=STORE_SCHEMA_VERSION,
-            settings=self._settings,
-            presets=list(self._presets),
-            glossary=updated,
-        )
-        self._persist_store(candidate)
+        self._persist_store(self._save_snapshot(glossary=updated))
         return list(self._glossary)
 
     def export_backup(self, path: Path) -> None:
-        """Export presets and glossary to a portable backup file (implemented in T-09)."""
-        _ = path
-        raise BackupError("Not implemented until T-09")
+        """Export presets and glossary to a portable backup file."""
+        self._ensure_loaded()
+        export_backup_file(path, self._presets, self._glossary)
 
     def preview_import(self, path: Path) -> ImportPreview:
-        """Preview backup import and detect conflicts (implemented in T-09)."""
-        _ = path
-        raise BackupError("Not implemented until T-09")
+        """Preview backup import and detect conflicts against current local data."""
+        self._ensure_loaded()
+        payload = read_and_validate_backup(path)
+        return build_import_preview(payload, self._presets, self._glossary)
 
     def apply_import(
         self,
         preview: ImportPreview,
         decisions: dict[str, ConflictChoice],
     ) -> tuple[list[LayoutPreset], list[GlossaryEntry]]:
-        """Apply backup import with conflict decisions (implemented in T-09)."""
-        _ = (preview, decisions)
-        raise BackupError("Not implemented until T-09")
+        """Apply backup import with conflict decisions atomically."""
+        self._ensure_loaded()
+        merged_presets, merged_glossary = merge_backup_items(
+            preview,
+            decisions,
+            self._presets,
+            self._glossary,
+            DefaultIdSets(
+                presets=self._default_presets_by_id.keys(),
+                glossary=self._default_glossary_by_id.keys(),
+            ),
+        )
+        candidate = validate_persisted_store(
+            self._save_snapshot(presets=merged_presets, glossary=merged_glossary)
+        )
+        self._persist_store(candidate)
+        return list(self._presets), list(self._glossary)

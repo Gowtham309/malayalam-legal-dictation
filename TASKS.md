@@ -132,22 +132,22 @@ Frozen: pyproject.toml, uv.lock, .env.example, .secrets.baseline, .gitattributes
 ### T-09 · Second-PC manual Export/Import backup & batch conflict resolution
 - Owner: backend-coder, frontend-coder
 - Depends on: T-06
-- Files: src/store/backup.py, src/store/json_store.py, src/ui/dialogs/backup_dialog.py, tests/store/test_backup.py, tests/ui/test_backup_dialog.py
+- Files: src/store/backup.py, src/store/json_store.py, src/ui/dialogs/backup_dialog.py, tests/store/test_json_store.py, tests/store/test_backup.py, tests/ui/test_backup_dialog.py
 - Context: SPEC US-05, §13 · LLD §1, §2, §8 · files: docs/CONVENTIONS.md, src/domain/*, src/store/backup.py, src/store/json_store.py, src/ui/dialogs/backup_dialog.py, tests/conftest.py, tests/store/test_backup.py, tests/ui/test_backup_dialog.py
-- Status: Backlog
+- Status: Done
 - Acceptance criteria:
-  - [ ] `src/store/backup.py` + `JsonConfigGlossaryStore` atomically export `BackupPayload` (`schema_version=1`, presets + custom glossary only, zero dictated text or audio); on simulated USB unplug / read-only / full-disk `OSError`, deletes any `.tmp` artifact and raises plain-word `BackupError` `(S-11) (G-01) (G-03)`.
-  - [ ] `preview_import` validates `BackupPayload(extra="forbid")` rejecting corrupted/truncated/wrong-type files (`broken-notes.json`) cleanly while leaving existing local presets and glossary intact `(S-11) (G-05) (G-L2)`.
-  - [ ] Computes normalized `ImportPreview` conflicts (e.g., 40 overlapping terms + `"Affidavit"`) and `BackupDialog` provides batch `Update All Existing`, `Skip Conflicts`, and `Review Individually` choices `(S-11)`.
-  - [ ] Tests prove second-PC export/import round-trip fidelity (with `BackupPayload` excluding any client text/audio) and clean reset to built-in defaults on a wiped PC without backup `(S-11) (S-12) (G-03)`.
-- Result: —
+  - [x] `src/store/backup.py` + `JsonConfigGlossaryStore` atomically export `BackupPayload` (`schema_version=1`, presets + custom glossary only, zero dictated text or audio); on simulated USB unplug / read-only / full-disk `OSError`, deletes any `.tmp` artifact and raises plain-word `BackupError` `(S-11) (G-01) (G-03)`.
+  - [x] `preview_import` validates `BackupPayload(extra="forbid")` rejecting corrupted/truncated/wrong-type files (`broken-notes.json`) cleanly while leaving existing local presets and glossary intact `(S-11) (G-05) (G-L2)`.
+  - [x] Computes normalized `ImportPreview` conflicts (e.g., 40 overlapping terms + `"Affidavit"`) and `BackupDialog` provides batch `Update All Existing`, `Skip Conflicts`, and `Review Individually` choices `(S-11)`.
+  - [x] Tests prove second-PC export/import round-trip fidelity (with `BackupPayload` excluding any client text/audio) and clean reset to built-in defaults on a wiped PC without backup `(S-11) (S-12) (G-03)`.
+- Result: ✅ 4/4 goals · 27/27 new backup/dialog tests (312/312 passed, 94.13% cov) · 0 critical, 0 major · Cost: not tracked on Antigravity
 
 ### T-10 · Windows packaging (`PyInstaller`), fresh-install README, M2 backup wiring, 45-min soak & offline privacy audit
 - Owner: backend-coder
 - Depends on: T-08, T-09
 - Files: src/app/container.py, packaging/*, scripts/build_exe.py, README.md, tests/e2e/test_m2_readiness.py
 - Context: SPEC US-01..US-05, §9, §12, §13 · LLD §0, §5, §9 · files: docs/CONVENTIONS.md, src/domain/*, src/app/container.py, src/asr/profile_catalog.py, src/ui/dialogs/backup_dialog.py, tests/conftest.py, tests/e2e/test_m2_readiness.py
-- Status: Backlog
+- Status: In progress
 - Acceptance criteria:
   - [ ] `src/app/container.py` wires `BackupDialog` into `StudioMainWindow` and refreshes ASR `update_bias`, NLP `set_glossary`, and `FormattingBar` presets immediately after backup import (verifying missing `"Rachana"` font fallback on second-PC preset selection) `(S-11)`.
   - [ ] `packaging/` (`PyInstaller --onedir --noconsole` spec) and `scripts/build_exe.py` bundle the Windows desktop app cleanly (`--dry-run`/spec test verified), and `README.md` documents exact fresh-clone install/launch commands, packaged start command, offline privacy guarantee, and SPEC §13 backup/wipe behavior `(G-03) (G-06) (G-L3)`.

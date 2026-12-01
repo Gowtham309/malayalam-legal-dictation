@@ -481,21 +481,34 @@ def test_atomic_write_replace_failure_cleans_tmp_and_preserves_valid_store(
     assert list(data_dir.glob("*.tmp")) == []
 
 
-def test_atomic_write_json_direct_oserror_cleanup_and_backup_stubs(tmp_path: Path) -> None:
-    """atomic_write_json cleans up on failure; missing defaults & backup stubs raise errors."""
+def test_atomic_write_json_direct_oserror_cleanup_and_backup_stubs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """atomic_write_json cleans up on OSError; missing defaults & missing backup raise errors."""
     target = tmp_path / "direct.json"
     atomic_write_json(target, AppSettings())
     assert target.is_file()
     assert list(tmp_path.glob("*.tmp")) == []
 
+    def fail_fsync(_fd: int) -> None:
+        raise OSError("Simulated disk full")
+
+    monkeypatch.setattr(os, "fsync", fail_fsync)
+    with pytest.raises(OSError):
+        atomic_write_json(tmp_path / "failed.json", AppSettings())
+    assert not (tmp_path / "failed.json").exists()
+    assert list(tmp_path.glob("*.tmp")) == []
+    monkeypatch.undo()
+
     with pytest.raises(StoreCorruptError):
         JsonConfigGlossaryStore(data_dir=tmp_path / "d", defaults_dir=tmp_path / "missing")
 
     store = _make_store(tmp_path)
+    backup_path = tmp_path / "b.json"
+    store.export_backup(backup_path)
+    assert backup_path.is_file()
     with pytest.raises(BackupError):
-        store.export_backup(tmp_path / "b.json")
-    with pytest.raises(BackupError):
-        store.preview_import(tmp_path / "b.json")
+        store.preview_import(tmp_path / "missing-backup.json")
 
 
 def test_reset_renamed_builtin_colliding_with_custom_raises_without_mutating_state(

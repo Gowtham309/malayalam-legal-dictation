@@ -14,10 +14,10 @@ conco# STATE — malayalam-legal-dictation
 | Runners | off |
 | Owner mode | developer |
 | Size | medium · signals: AI/ML, external services · 5 stories |
-| Milestone | M1 complete (8/8 tasks) · awaiting Milestone 1 sign-off before M2 |
-| Next step | Milestone 1 Card · then M2 (T-09, T-10) |
+| Milestone | M2 · Optional Zero-Cost Online Fallback, Second-PC Backup & 45-Min Stability Readiness (1/2 tasks) |
+| Next step | T-10 · implement |
 | Started | 2026-11-29 17:43 +05:30 · Budget 0 |
-| Last updated | 2026-12-01 22:03 +05:30 |
+| Last updated | 2026-12-01 23:06 +05:30 |
 
 ## Config
 - Owner: Gowtham
