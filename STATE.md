@@ -13,11 +13,11 @@ conco# STATE — malayalam-legal-dictation
 | Plugin | dev-team-setup 1.2.0 |
 | Runners | off |
 | Owner mode | developer |
-| Size | medium · signals: AI/ML, external services · 5 stories |
-| Milestone | Complete (M1 & M2 · 10/10 tasks + Stage 8 Handover shipped) |
-| Next step | Complete |
+| Size | Small (CR-1 M3 change alone · 0 signals · 1 story `US-06`) · medium overall |
+| Milestone | M3 · Microphone Device Selection (CR-1) |
+| Next step | T-11 · Input microphone selector, local persistence, device switching & error handling |
 | Started | 2026-11-29 17:43 +05:30 · Budget 0 |
-| Last updated | 2026-12-02 07:01 +05:30 |
+| Last updated | 2026-12-02 15:36 +05:30 |
 
 ## Config
 - Owner: Gowtham
@@ -64,6 +64,8 @@ Context gaps agents reported (`Context gap:` in a REPORT). The Orchestrator adds
 |---|---|---|
 | frontend-coder | `src/domain/constants.py` | UI labels (`OFFLINE_BADGE_TEXT`, `APP_DISPLAY_NAME`, default fonts) |
 | reviewer | `pyproject.toml`, `.env.example`, `.gitattributes`, `.secrets.baseline`, `scripts/check.sh` | Needed for config/secret gate verification |
+| planner | `src/domain/models.py`, `src/domain/ports.py`, `src/audio/_backend.py`, `src/ui/widgets/session_bar.py`, `src/ui/studio_window.py` | Needed to map ports and UI/audio wiring for CR impact |
+| architect | `src/app/workers.py`, `src/app/_adapters.py`, `src/ui/widgets/session_bar.py` | Needed to check all `AudioSourcePort` and `SessionBar` forwarding contracts |
 
 ## Notes for the next session
 -
