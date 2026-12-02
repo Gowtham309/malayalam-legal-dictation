@@ -148,13 +148,17 @@ class BackupPayload(BaseModel):
 class ImportConflict(BaseModel): key: str; kind: Literal["preset", "glossary"]; name: str; existing: str; incoming: str
 class ImportPreview(BaseModel): payload: BackupPayload; new_presets: int; new_glossary: int; conflicts: list[ImportConflict]
 class AppSettings(BaseModel):
+    """Persisted local Studio preferences (PC-local only; excluded from BackupPayload)."""
+
     engine_profile: EngineProfile = EngineProfile.BALANCED; cpu_threads: int = 4
     active_preset_id: str = "builtin-legal-petition"; formatting: FormattingState = Field(default_factory=FormattingState)
+    input_device_name: str | None = None  # None = "System Default"
 class SafetyAlert(BaseModel): level: AlertLevel; code: str; message: str; pause_reason: PauseReason | None = None
 
 # src/domain/ports.py (Protocols)
 class AudioSourcePort(Protocol):
     def list_input_devices(self) -> list[str]: ...
+    def select_input_device(self, device_name: str | None) -> None: ...
     def start(self, on_chunk: Callable[[AudioChunk], None], on_level: Callable[[float], None], on_error: Callable[[DomainError], None]) -> None: ...
     def stop_and_flush(self) -> AudioChunk | None: ...
     def discard_buffers(self) -> None: ...
@@ -202,6 +206,8 @@ class DictationControllerPort(Protocol):
     def start_or_resume(self) -> None: ...
     def pause(self) -> None: ...
     def stop(self) -> None: ...
+    def list_input_devices(self) -> list[str]: ...
+    def select_input_device(self, device_name: str | None) -> None: ...
     def trigger_command(self, cmd: VoiceCommand) -> None: ...
     def undo_last_phrase(self) -> None: ...
     def update_formatting(self, fmt: FormattingState) -> None: ...
@@ -209,6 +215,7 @@ class DictationControllerPort(Protocol):
 ```
 ### §1.5 Errors and edge cases
 - `DomainError(Exception)` subclasses (`code`, `user_message`): `AudioError`, `MicUnavailableError`, `MicDisconnectedError`, `ModelLoadError`, `WordFocusError`, `WordReadOnlyError`, `WordDialogError`, `WordSelectionError`, `UndoConflictError`, `ValidationError`, `StoreCorruptError`, `BackupError`.
+- `AppSettings.input_device_name` normalizes blank/whitespace strings to `None` (`"System Default"`). Missing/unplugged explicit `input_device_name` raises `MicUnavailableError` naming the unavailable device (never silently falls back to another mic).
 
 ---
 
@@ -222,8 +229,10 @@ class DictationControllerPort(Protocol):
 # src/ui/win32_style.py
 def apply_noactivate_toolbar(hwnd: int, always_on_top: bool = True) -> None: ... # WS_EX_NOACTIVATE (0x08000000)
 
-# src/ui/studio_window.py, _studio_hwnds.py, dialogs/backup_dialog.py
-class StudioMainWindow(QMainWindow):  # implements StudioViewPort; emits whitelisted_hwnds_changed
+# src/ui/studio_window.py, _studio_hwnds.py, widgets/{_session_parts,session_bar}.py, dialogs/backup_dialog.py
+class LiveMicPanel(QFrame):  # _session_parts.py & SessionBar: input_device_combo + refresh_devices_btn; set_input_devices(devices, selected_name)
+    # emits input_device_changed(object) [str | None] and refresh_devices_clicked; disables both while LISTENING
+class StudioMainWindow(QMainWindow):  # implements StudioViewPort; emits whitelisted_hwnds_changed; keep file <=300 lines
     def __init__(self, controller: DictationControllerPort, store: ConfigStorePort, parent: QWidget | None = None, *, on_open_backup: Callable[[QWidget], None] | None = None) -> None: ...
     def get_whitelisted_hwnds(self) -> list[int]: ...  # _collect_whitelisted_hwnds + _PopupHwndFilter; shared theme.unique_fonts()
 class BackupDialog(QDialog):  # backup_dialog.py: emits backup_imported(presets, glossary); Update All / Skip / Review Individually
@@ -232,12 +241,14 @@ class BackupDialog(QDialog):  # backup_dialog.py: emits backup_imported(presets,
 | Control / Signal | Action | Target Port Call | Notes / Errors |
 |---|---|---|---|
 | Mic `Start` / `Pause` / `Stop` | Lifecycle click | `controller.start_or_resume/pause/stop()` | Shows banner on `WordFocusError` / `MicUnavailableError` |
+| `Input Microphone` + `Refresh` | Select mic or refresh OS list | `controller.list_input_devices()` / `select_input_device(name)` | `"System Default"` (`None`), OS mics, or `"{name} (Unavailable)"`; locked while `LISTENING`; popup whitelisted |
 | Punctuation & Heading buttons | `Comma`, `.`, `?`, `:`, `;`, `(`, `)`, `NL`, `NP`, `Heading`/`Body` | `controller.trigger_command(cmd)` | `WS_EX_NOACTIVATE` + `studio_hwnd` keeps dictation `LISTENING` |
 | `Undo last phrase` | Single-phrase delete | `controller.undo_last_phrase()` | Disabled when `can_undo=False`; alerts on `UndoConflictError` |
 | Font / Style / Preset pickers | `QFontDatabase(Malayalam)`, EN font, size, B/I/U/align | `controller.update_formatting(fmt)` / `apply_preset(id)` | Unicode filtering via `theme.unique_fonts()`; zero online controls |
 | Backup Export / Import | `BackupDialog` via `on_open_backup` hook | `store.export_backup` / `preview_import` / `apply_import` | `Update All Existing`, `Skip Conflicts`, `Review Individually`; inline `BackupError` banner |
 ### §2.5 Errors and edge cases
-- `QComboBox` popups steal temporary activation without `WS_EX_NOACTIVATE`; `_PopupHwndFilter` (`weakref` + `QTimer.singleShot(0)`) coalesces visible top-level HWNDs via `get_whitelisted_hwnds()` so dropdowns never pause dictation.
+- `QComboBox` popups steal temporary activation without `WS_EX_NOACTIVATE`; `_PopupHwndFilter` (`weakref` + `QTimer.singleShot(0)`) coalesces visible top-level HWNDs via `get_whitelisted_hwnds()` so dropdowns (including `input_device_combo`) never pause dictation.
+- `input_device_combo` uses `Qt.FocusPolicy.NoFocus` matching `engine_profile_combo`. Note: `studio_window.py` is near the 300-line cap (`290` lines), so keep UI helper functions in `_studio_hwnds.py` / `_session_parts.py`.
 - Always displays static `"Offline · Local CPU"` badge; zero network controls.
 
 ---
@@ -258,12 +269,15 @@ class DictationCoordinator:  # implements DictationControllerPort; delegates to 
     def poll_word_guard(self) -> None: ...                         # triggered every 150ms while LISTENING
     def process_next_chunk(self) -> bool: ...                      # AsrWorker drain -> ChunkPipeline (ASR -> NLP -> Word)
     def process_queued_chunk(self, chunk: AudioChunk) -> None: ... # single-chunk ASR -> NLP -> Word
+    def list_input_devices(self) -> list[str]: ...                 # delegates to AudioSourcePort.list_input_devices()
+    def select_input_device(self, device_name: str | None) -> None: ... # persists AppSettings.input_device_name + syncs AudioSourcePort
 ```
 ### §3.4 Key sequence (state transitions)
-`IDLE` --(`start_or_resume`, `word.lock_active_document()` ok)--> `LISTENING` --(`poll_word_guard` returns `PauseReason` or `MicDisconnectedError`)--> `PAUSED` (preserves `LastInsertionRef`). `LISTENING`/`PAUSED` --(`stop`: `audio.stop_and_flush()`, drain queue, `word.clear_undo_ref()`)--> `STOPPED`.
+`IDLE` --(`start_or_resume`, `reload_config()` syncs `input_device_name` -> `audio.select_input_device()`, `word.lock_active_document()` ok)--> `LISTENING` --(`poll_word_guard` returns `PauseReason` or `MicDisconnectedError`)--> `PAUSED` (preserves `LastInsertionRef`). `LISTENING`/`PAUSED` --(`stop`: `audio.stop_and_flush()`, drain queue, `word.clear_undo_ref()`)--> `STOPPED`. *(CR-1 mic flow: `.results/CR-1/cr1-mic-flow.mmd`.)*
 ### §3.5 Errors and edge cases
 - **Queue cap (`<= 3`):** If `BoundedChunkQueue.depth >= 3` (`CHUNK_QUEUE_MAX_SIZE`) under CPU spike, drops incoming chunk and marks CPU-lag badge active (`view.on_cpu_lag(True, 3, ms)`); never spills audio to disk. Clears lag badge once latency `< 3200 ms` and queue `<= 1`.
 - **Graceful vs unsafe pause flush:** `USER_CLICK`/mic pause calls `audio.stop_and_flush()` and drains guarded chunks into Word keeping `LastInsertionRef`; unsafe Word pauses (`UNSAFE_WORD_PAUSE_REASONS`) clear queue & `audio.discard_buffers()`; `stop()` flushes then clears buffers and `LastInsertionRef`.
+- **Mic switching while `LISTENING`:** `select_input_device()` refuses changes while `LISTENING` with a warning banner; otherwise `ConfigFormattingSync.update_input_device()` saves `AppSettings.input_device_name` and updates `AudioSourcePort`.
 
 ---
 
@@ -281,10 +295,12 @@ class VadSegmenter:  # paired with SileroOnnxVadRunner (OnnxVadRunner, CPUExecut
     def reset(self) -> None: ...
 
 class SoundDeviceAudioSource:  # implements AudioSourcePort via _backend.py PortAudio helpers
-    def __init__(self, segmenter: VadSegmenter, device_index: int | None = None, *, sd_backend: SoundDeviceBackend | None = None) -> None: ...
+    def __init__(self, segmenter: VadSegmenter, device_index: int | None = None, *, device_name: str | None = None, sd_backend: SoundDeviceBackend | None = None) -> None: ...
+    def select_input_device(self, device_name: str | None) -> None: ...
     def check_device_alive(self) -> bool: ...  # polls PortAudio every 500ms on mlds-mic-alive-poll thread
 ```
 ### §4.5 Errors and edge cases
+- **Device enumeration & name resolution (`US-06`):** `list_input_device_names()` returns deduplicated OS input device names in order. `select_input_device(name)` stores `None` (`"System Default"`) or target name; at `start()`, `_backend.resolve_input_device()` resolves non-empty `device_name` to a PortAudio input index (preferring default host API when duplicated) and records `(active_device_index, active_device_name)` for `check_device_alive()`. Missing/unplugged selected mic raises `MicUnavailableError` naming the unavailable device without silently falling back to another mic.
 - **40s silence (`S-06`):** `VadSegmenter` keeps only `250 ms` pre-roll circular buffer when Silero prob `< 0.50`; emits zero chunks during silence.
 - **Pause isolation (`S-05`):** Sets `is_pause_isolated = True` iff pre-speech silence `>= 350 ms` AND post-speech silence `>= 400 ms` AND speech duration `<= 1800 ms` (so `"limitation period"` never isolates `"period"`).
 - **15s unbroken speech (`S-06`):** After `2800 ms`, splits on first low-energy dip (`prob < 0.35`); hard splits at lowest-RMS frame in `[4500, 5500] ms` with `is_forced_split=True`.
@@ -386,6 +402,11 @@ erDiagram
     STUDIO_STORE ||--|| APP_SETTINGS : contains
     STUDIO_STORE ||--o{ LAYOUT_PRESET : persists
     STUDIO_STORE ||--o{ GLOSSARY_ENTRY : persists
+    APP_SETTINGS {
+        string engine_profile
+        string input_device_name "nullable, PC-local"
+        string active_preset_id
+    }
     LAYOUT_PRESET {
         string id PK
         string name UK
@@ -421,7 +442,7 @@ def build_import_preview(payload: BackupPayload, existing_presets: Sequence[Layo
 def merge_backup_items(preview: ImportPreview, decisions: dict[str, ConflictChoice], existing_presets: Sequence[LayoutPreset], existing_glossary: Sequence[GlossaryEntry], default_ids: DefaultIdSets | None = None) -> tuple[list[LayoutPreset], list[GlossaryEntry]]: ...
 ```
 ### §8.5 Errors and edge cases
-- **Corruption & migration (`S-13`):** `parse_and_migrate_store()` upgrades v0/v1 schemas to `v2`; invalid JSON/schema on `load_all()` loads `assets/defaults/*.json`, writes clean store, and returns warning string.
+- **Corruption & migration (`S-13`):** `parse_and_migrate_store()` upgrades v0/v1 schemas to `v2`; invalid JSON/schema on `load_all()` loads `assets/defaults/*.json`, writes clean store, and returns warning string. `AppSettings.input_device_name` defaults to `None` (`"System Default"`), remaining backwards-compatible with existing `v2` `studio_store.json` files and excluded from `BackupPayload` (`legal-studio-backup.json`).
 - **Duplicates, blanks & built-in reset (`S-09`):** Blank/control-char inputs or matching `normalize_key` (`"CrPC"` == `"crpc"`, `"I.A."` == `"IA"`) raise `ValidationError` without overwriting; resetting a built-in validates its default name/key against remaining items to block custom collisions.
 - **USB / Corrupt backup (`S-11`):** `export_backup_file` atomically writes `BackupPayload` (`schema_version=1`, presets & glossary only), removes scoped `.{name}.*.tmp` files via `backup.cleanup_temp_files` on `OSError`, and raises `BackupError`. `read_and_validate_backup` + `build_import_preview` reject corrupt/extra-field JSON cleanly leaving local state intact; `merge_backup_items` resolves collisions using `ConflictChoice` and preserves `is_builtin` only for known `DefaultIdSets` IDs.
 
@@ -436,7 +457,8 @@ def merge_backup_items(preview: ImportPreview, decisions: dict[str, ConflictChoi
 ```python
 class WordComWorker(QObject): ...  # _word_worker.py: _StaComThread runs CoInitialize/CoUninitialize; StaWordProxy marshals WordTargetPort
 class AsrWorker(QObject): ...      # workers.py: queued ASR/NLP drain; paired with AudioWorker & SessionTimerController (150ms QTimer)
-class _CachedAsrAdapter: ...       # _adapters.py: caches (profile, cpu_threads) load + _UnavailableAudioSource / _ViewProxy / _WhitelistRelay
+class _CachedAsrAdapter: ...       # _adapters.py: caches (profile, cpu_threads) load + _UnavailableAudioSource (no-op select_input_device) / _ViewProxy / _WhitelistRelay
+# AudioWorker (workers.py) forwards AudioSourcePort.select_input_device(device_name) to inner source
 def _make_default_backup_opener(p: _ResolvedPorts, coordinator: DictationCoordinator, view_ref: list[StudioViewPort]) -> Callable[[QWidget], None]: ...
 def _apply_backup_import(p: _ResolvedPorts, coordinator: DictationCoordinator, target_view: object, presets: list[LayoutPreset], glossary: list[GlossaryEntry]) -> None: ...
 def build_container(env: AppEnvSettings | None = None, *, backup_opener: Callable[[QWidget], None] | None = None, factories: AppFactories | None = None) -> AppContainer: ...
@@ -459,6 +481,7 @@ def main() -> int: ...             # src/app/main.py: sets PYTHONUTF8=1, PassThr
 | 7 | Runtime & package tool | `toolkit` | A) **Python `3.13.2` + `uv`**; B) Python `3.12` + `pip` | **A** | Verified Windows `cp313` wheels across the entire stack and fast reproducible lockfile | Standard modern Windows runtime tools with zero licensing cost | Pinning to Python 3.12 is a one-line config change (~15 mins) |
 | 8 | Schema & audio libraries | `toolkit` | A) **`pydantic` (`2.14.4`), `pydantic-settings` (`2.16.3`), `numpy` (`2.5.5`), `av` (`19.0.1`)**; B) Manual dicts | **A** | Strict corruption-proof backup validation and zero-copy RAM audio buffers | Protects your saved presets and glossary from corrupt backup files | Isolated internal choice (~0.5 day) |
 | 9 | Lint, type & test suite | `toolkit` | A) **`ruff`, `mypy`, `types-pywin32`, `import-linter`, `radon`, `pytest`, `pytest-cov`, `pytest-qt`, `detect-secrets`**; B) `flake8`/`black` | **A** | Enforces strict typing, layer boundaries, complexity caps, and `>=80%` coverage automatically | Automated safety checks catch bugs before any update reaches your PC | Dev-only check tools; zero impact on end users (~0.5 day) |
+| 10 | CR-1 Mic Selection Contracts (`US-06`) | `interface` | A) **Additive `AppSettings.input_device_name: str \| None = None` + `AudioSourcePort.select_input_device(name)` + `DictationControllerPort.{list_input_devices, select_input_device}`** (zero new packages); B) New dedicated mic-selection Port | **A** | Preserves existing `v2` `studio_store.json` & `BackupPayload` (`schema_version=1`), respects UI/audio layer isolation, and adds zero new dependencies | Lets you pick and remember a USB/headset mic on this PC without changing your portable backups or adding any new software | Changing these method names later touches only internal adapters (~1–2 hours) |
 
 ## Changes since last milestone
 | Milestone | Section | Change | Why | Ref |
@@ -474,3 +497,4 @@ def main() -> int: ...             # src/app/main.py: sets PYTHONUTF8=1, PassThr
 | M2 | §2, §8 | Added `src/store/backup.py` (`export_backup_file`, `read_and_validate_backup`, `build_import_preview`, `merge_backup_items`, `DefaultIdSets`, scoped `cleanup_temp_files`) and `src/ui/dialogs/backup_dialog.py` (`BackupDialog`) | Deliver second-PC portable preset/glossary transfer with atomic USB error cleanup, strict `BackupPayload` checks, and `Update All`/`Skip`/`Review` conflict handling | T-09 |
 | M2 | §0.2, §9 | Wired default `BackupDialog` + `_apply_backup_import` in `src/app/container.py` (`_make_default_backup_opener`); added `packaging/malayalam_legal_dictation.spec` and `scripts/build_exe.py` (keeping `models/` external without an empty dist placeholder) | Refresh ASR `update_bias`, NLP `set_glossary`, and UI presets immediately after import, and ship Windows `--onedir --noconsole` builds cleanly | T-10 |
 | Handover | §0.2, §2–§7, §9 | Added `.github/workflows/ci.yml`; hardened `whisper_engine.py` (`_decode_segments`, `OSError` -> `ModelLoadError`), `vad_segmenter.py` (`_seed_pre_roll`, `flush()` RNN reset), `capture.py` teardown, `legal_normalizer.py` citations/chains, `com_bridge.py` (`_check_snapshot_guard`, `_is_last_ref_intact`, `_build_insertion_ref`), `focus_guard.py` (`_configure_user32`), `com_client.py` modal propagation, `config_sync.py`/`coordinator.py` callbacks, `_word_worker.py` cleanup, and `_studio_hwnds.py` `shiboken6.isValid` | Resolve M1/M2 minor review findings, eliminate `WordComBridge` class-length/ctypes gaps, and automate Windows CI verification (`scripts/build_exe.py --dry-run` + `scripts/check.sh`) | Handover |
+| M3 (CR-1) | §1–§4, §8, §9 | Added `AppSettings.input_device_name` (`None` = `"System Default"`), `AudioSourcePort.select_input_device`, `DictationControllerPort.{list_input_devices, select_input_device}`, name-based PortAudio resolution in `src/audio/`, and `Input Microphone` selector + `Refresh` in `LiveMicPanel` | Enable `US-06` per-PC microphone selection, local persistence (excluded from `BackupPayload`), `LISTENING` lock, and explicit `MicUnavailableError` alerts | T-11 |

@@ -265,6 +265,14 @@
       margin-bottom: 10px;
     }
 
+    .mic-device-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 6px;
+      align-items: end;
+      margin-bottom: 10px;
+    }
+
     .audio-meter-box {
       border: 1px solid #999999;
       background: #f7f7f7;
@@ -559,7 +567,7 @@
         <section class="panel" aria-label="Live Microphone Dictation">
           <h2 class="panel-title">
             <span>1. Live Microphone Dictation</span>
-            <span class="muted">Mic: USB / Headset Microphone</span>
+            <span class="muted">Active: USB Headset Mic</span>
           </h2>
 
           <div class="mic-controls-row">
@@ -569,6 +577,18 @@
               <button type="button" class="btn">[ Stop ]</button>
             </div>
             <span class="status-badge-outline">Session: Listening (Offline)</span>
+          </div>
+
+          <div class="mic-device-row">
+            <div>
+              <label class="field-label" for="mic-device">Input Microphone (Locked while Listening)</label>
+              <select id="mic-device">
+                <option>System Default</option>
+                <option selected>USB Headset Mic</option>
+                <option>Microphone Array (Realtek Audio)</option>
+              </select>
+            </div>
+            <button type="button" class="btn btn-small">[ Refresh ]</button>
           </div>
 
           <div class="audio-meter-box">
