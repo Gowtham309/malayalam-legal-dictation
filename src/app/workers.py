@@ -108,6 +108,9 @@ class AudioWorker(QObject):
     def list_input_devices(self) -> list[str]:
         return self._source.list_input_devices()
 
+    def select_input_device(self, device_name: str | None) -> None:
+        self._source.select_input_device(device_name)
+
     def start(
         self,
         on_chunk: Callable[[models.AudioChunk], None],

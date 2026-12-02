@@ -100,8 +100,29 @@ class DictationCoordinator:
         return self._pipeline.lag_active
 
     def reload_config(self) -> list[str]:
-        """Reload settings, presets, and glossary from store and sync ASR/NLP."""
-        return self._config.reload(self.state)
+        """Reload settings, presets, and glossary from store and sync ASR/NLP/audio."""
+        return self._config.reload(self.state, self._audio)
+
+    def list_input_devices(self) -> list[str]:
+        """Return deduplicated OS input microphone names from AudioSourcePort."""
+        return self._audio.list_input_devices()
+
+    def select_input_device(self, device_name: str | None) -> None:
+        """Persist and select input microphone; refuse mid-session changes while LISTENING."""
+        if self.state == SessionState.LISTENING:
+            self._emit_state_alert(
+                SafetyAlert(
+                    level=AlertLevel.WARNING,
+                    code="mic_switch_while_listening",
+                    message="Pause or stop dictation before switching the input microphone.",
+                )
+            )
+            return
+        self._config.update_input_device(
+            device_name,
+            self._audio,
+            lambda exc: self._emit_state_alert(alert_for_error(exc)),
+        )
 
     def start_or_resume(self) -> None:
         """Start or resume dictation after locking Word and refreshing glossary/presets."""

@@ -29,6 +29,9 @@ class _UnavailableAudioSource:
     def list_input_devices(self) -> list[str]:
         return []
 
+    def select_input_device(self, device_name: str | None) -> None:
+        _ = device_name
+
     def start(
         self,
         on_chunk: Callable[[models.AudioChunk], None],

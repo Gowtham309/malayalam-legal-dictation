@@ -19,8 +19,9 @@ from src.audio._backend import (
     feed_mono_into_segmenter,
     is_overflow_only_status,
     list_input_device_names,
+    normalize_device_name,
     open_input_stream,
-    resolve_device_name,
+    resolve_input_device,
     safe_close_stream,
 )
 from src.audio.vad_segmenter import VadSegmenter
@@ -43,10 +44,12 @@ class SoundDeviceAudioSource:
         segmenter: VadSegmenter,
         device_index: int | None = None,
         *,
+        device_name: str | None = None,
         sd_backend: SoundDeviceBackend | None = None,
     ) -> None:
         self._segmenter = segmenter
         self._device_index = device_index
+        self._device_name = normalize_device_name(device_name)
         self._sd: SoundDeviceBackend = (
             sd_backend if sd_backend is not None else cast(SoundDeviceBackend, sd)
         )
@@ -58,6 +61,7 @@ class SoundDeviceAudioSource:
         self._active = False
         self._disconnect_reported = False
         self._pending_disconnect_reason: str | None = None
+        self._active_device_index: int | None = None
         self._active_device_name: str | None = None
         self._remainder = np.empty(0, dtype=np.float32)
         self._on_chunk: Callable[[AudioChunk], None] | None = None
@@ -65,8 +69,14 @@ class SoundDeviceAudioSource:
         self._on_error: Callable[[DomainError], None] | None = None
 
     def list_input_devices(self) -> list[str]:
-        """Return available OS input microphone names without opening a stream."""
+        """Return deduplicated OS input microphone names in order without opening a stream."""
         return list_input_device_names(self._sd)
+
+    def select_input_device(self, device_name: str | None) -> None:
+        """Select the target OS input device name (None = System Default) for next start()."""
+        with self._lock:
+            self._device_name = normalize_device_name(device_name)
+            self._device_index = None
 
     def start(
         self,
@@ -76,11 +86,17 @@ class SoundDeviceAudioSource:
     ) -> None:
         """Open a 16 kHz mono float32 RAM stream and begin live VAD segmentation."""
         self._teardown_stream()
-        device_name = resolve_device_name(self._sd, self._device_index)
-        stream = open_input_stream(self._sd, self._device_index, self._audio_callback)
+        with self._lock:
+            target_index = self._device_index
+            target_name = self._device_name
+        active_index, active_name = resolve_input_device(self._sd, target_index, target_name)
+        stream = open_input_stream(
+            self._sd, active_index, self._audio_callback, device_name=target_name
+        )
         with self._lock:
             self._on_chunk, self._on_level, self._on_error = on_chunk, on_level, on_error
-            self._active_device_name = device_name
+            self._active_device_index = active_index
+            self._active_device_name = active_name
             self._disconnect_reported = False
             self._pending_disconnect_reason = None
             self._remainder = np.empty(0, dtype=np.float32)
@@ -88,7 +104,7 @@ class SoundDeviceAudioSource:
             self._wake_event.clear()
             self._stream = stream
             self._active = True
-        self._start_stream_and_monitor(stream)
+        self._start_stream_and_monitor(stream, selected_name=target_name)
         _LOGGER.info("event=mic_started sample_rate=%d", AUDIO_SAMPLE_RATE_HZ)
 
     def stop_and_flush(self) -> AudioChunk | None:
@@ -109,17 +125,31 @@ class SoundDeviceAudioSource:
         _LOGGER.info("event=mic_buffers_discarded")
 
     def check_device_alive(self) -> bool:
-        """Verify that the active microphone is still present in PortAudio."""
+        """Verify that the active or selected microphone is still present in PortAudio."""
         with self._lock:
-            active_device_name = self._active_device_name
-        return check_device_present(self._sd, self._device_index, active_device_name)
+            active_index = self._active_device_index
+            active_name = self._active_device_name
+            selected_index = self._device_index
+            selected_name = self._device_name
+        if active_name is not None:
+            return check_device_present(self._sd, active_index, active_name)
+        if selected_name is not None:
+            try:
+                resolve_input_device(self._sd, None, selected_name)
+            except MicUnavailableError:
+                return False
+            return True
+        return check_device_present(self._sd, selected_index, None)
 
-    def _start_stream_and_monitor(self, stream: InputStreamHandle) -> None:
+    def _start_stream_and_monitor(
+        self, stream: InputStreamHandle, *, selected_name: str | None = None
+    ) -> None:
         try:
             stream.start()
         except Exception as exc:
             with self._lock:
                 self._active = False
+                self._active_device_index = None
                 self._active_device_name = None
                 self._pending_disconnect_reason = None
                 self._stop_event.set()
@@ -129,7 +159,7 @@ class SoundDeviceAudioSource:
                 self._on_chunk = self._on_level = self._on_error = None
             safe_close_stream(stream)
             _LOGGER.warning("event=mic_open_failed error_code=mic_unavailable")
-            raise MicUnavailableError(classify_unavailable_message(exc)) from exc
+            raise MicUnavailableError(classify_unavailable_message(exc, selected_name)) from exc
         with self._lock:
             should_run = self._active or self._pending_disconnect_reason is not None
             if should_run and not self._stop_event.is_set() and self._poll_thread is None:
@@ -141,6 +171,7 @@ class SoundDeviceAudioSource:
     def _teardown_stream(self) -> None:
         with self._lock:
             self._active = False
+            self._active_device_index = None
             self._active_device_name = None
             self._pending_disconnect_reason = None
             self._stop_event.set()
@@ -219,6 +250,8 @@ class SoundDeviceAudioSource:
                 return False
             self._pending_disconnect_reason = None
             self._active = False
+            self._active_device_index = None
+            self._active_device_name = None
             self._stop_event.set()
             stream, self._stream = self._stream, None
             on_error = self._on_error

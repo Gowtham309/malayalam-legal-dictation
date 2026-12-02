@@ -209,6 +209,17 @@ def test_pydantic_numeric_bounds_enforced() -> None:
         AppSettings(cpu_threads=0)
 
 
+def test_app_settings_input_device_name_normalization_and_backup_exclusion() -> None:
+    """AppSettings.input_device_name normalizes blank strings to None and is absent from backups."""
+    assert AppSettings().input_device_name is None
+    assert AppSettings(input_device_name="").input_device_name is None
+    assert AppSettings(input_device_name="   \t ").input_device_name is None
+    assert AppSettings(input_device_name="  USB Headset Mic  ").input_device_name == (
+        "USB Headset Mic"
+    )
+    assert "input_device_name" not in BackupPayload.model_fields
+
+
 def test_app_env_settings_normalization_and_directory_resolution(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

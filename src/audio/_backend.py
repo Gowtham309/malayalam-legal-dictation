@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import unicodedata
 from collections.abc import Callable
 from typing import Any, Protocol, runtime_checkable
 
@@ -49,7 +50,23 @@ class SoundDeviceBackend(Protocol):
     ) -> InputStreamHandle: ...
 
 
-def classify_unavailable_message(exc: Exception) -> str:
+def normalize_device_name(device_name: str | None) -> str | None:
+    """Normalize a microphone device name to NFC and convert blank strings to None."""
+    if device_name is None:
+        return None
+    cleaned = unicodedata.normalize("NFC", device_name).strip()
+    return cleaned or None
+
+
+def missing_selected_mic_message(device_name: str) -> str:
+    """Return a plain-word error message naming an unavailable selected microphone."""
+    return (
+        f"Selected microphone '{device_name}' is unavailable. "
+        "Reconnect it and click Refresh, or choose System Default."
+    )
+
+
+def classify_unavailable_message(exc: Exception, device_name: str | None = None) -> str:
     """Translate OS/PortAudio open failures into a plain-word alert message."""
     detail = str(exc).lower()
     if isinstance(exc, PermissionError) or any(
@@ -59,6 +76,8 @@ def classify_unavailable_message(exc: Exception) -> str:
             "Microphone access was denied. Enable microphone permission in Windows "
             "Privacy Settings and try again."
         )
+    if device_name is not None:
+        return missing_selected_mic_message(device_name)
     return _NO_MIC_MSG
 
 
@@ -68,7 +87,7 @@ def extract_device_name(info: object) -> str | None:
         return None
     name = info.get("name")
     channels = info.get("max_input_channels", 0)
-    if not isinstance(name, str) or channels is None:
+    if not isinstance(name, str) or not name.strip() or channels is None:
         return None
     try:
         return name if int(channels) > 0 else None
@@ -92,7 +111,7 @@ def query_device_info(sd_backend: SoundDeviceBackend, device_index: int | None) 
 
 
 def list_input_device_names(sd_backend: SoundDeviceBackend) -> list[str]:
-    """Return available OS input microphone names without opening a stream."""
+    """Return deduplicated OS input microphone names in order without opening a stream."""
     try:
         devices = sd_backend.query_devices()
     except Exception as exc:
@@ -100,7 +119,75 @@ def list_input_device_names(sd_backend: SoundDeviceBackend) -> list[str]:
         return []
     if not hasattr(devices, "__iter__"):
         return []
-    return [name for dev in devices if (name := extract_device_name(dev)) is not None]
+    seen: set[str] = set()
+    names: list[str] = []
+    for dev in devices:
+        name = extract_device_name(dev)
+        if name is not None and name not in seen:
+            seen.add(name)
+            names.append(name)
+    return names
+
+
+def _default_input_hostapi(sd_backend: SoundDeviceBackend) -> int | None:
+    try:
+        info = sd_backend.query_devices(kind="input")
+    except Exception:
+        return None
+    if isinstance(info, dict):
+        hostapi = info.get("hostapi")
+        if isinstance(hostapi, int) and not isinstance(hostapi, bool):
+            return hostapi
+    return None
+
+
+def _device_index_of(info: object, fallback_index: int) -> int:
+    if isinstance(info, dict):
+        idx = info.get("index")
+        if isinstance(idx, int) and not isinstance(idx, bool):
+            return idx
+    return fallback_index
+
+
+def _pick_matching_device(
+    devices: object, target_name: str, default_hostapi: int | None
+) -> tuple[int, str] | None:
+    if not hasattr(devices, "__iter__"):
+        return None
+    matches: list[tuple[int, str, object]] = []
+    for idx, dev in enumerate(devices):
+        name = extract_device_name(dev)
+        if name is not None and normalize_device_name(name) == target_name:
+            matches.append((_device_index_of(dev, idx), name, dev))
+    if not matches:
+        return None
+    if default_hostapi is not None:
+        for resolved_idx, name, dev in matches:
+            if isinstance(dev, dict) and dev.get("hostapi") == default_hostapi:
+                return resolved_idx, name
+    resolved_idx, name, _ = matches[0]
+    return resolved_idx, name
+
+
+def resolve_input_device(
+    sd_backend: SoundDeviceBackend,
+    device_index: int | None,
+    device_name: str | None = None,
+) -> tuple[int | None, str]:
+    """Resolve explicit device_name or fallback device_index/default to (index, name)."""
+    target_name = normalize_device_name(device_name)
+    if target_name is None:
+        return device_index, resolve_device_name(sd_backend, device_index)
+    try:
+        devices = sd_backend.query_devices()
+    except Exception as exc:
+        _LOGGER.warning("event=mic_probe_failed error_code=mic_unavailable")
+        raise MicUnavailableError(classify_unavailable_message(exc, target_name)) from exc
+    matched = _pick_matching_device(devices, target_name, _default_input_hostapi(sd_backend))
+    if matched is None:
+        _LOGGER.warning("event=selected_mic_missing error_code=mic_unavailable")
+        raise MicUnavailableError(missing_selected_mic_message(target_name))
+    return matched
 
 
 def resolve_device_name(sd_backend: SoundDeviceBackend, device_index: int | None) -> str:
@@ -121,6 +208,8 @@ def open_input_stream(
     sd_backend: SoundDeviceBackend,
     device_index: int | None,
     callback: Callable[[NDArray[np.float32], int, object, object], None],
+    *,
+    device_name: str | None = None,
 ) -> InputStreamHandle:
     """Open a 16 kHz mono float32 PortAudio stream without starting it yet."""
     try:
@@ -134,7 +223,7 @@ def open_input_stream(
         )
     except Exception as exc:
         _LOGGER.warning("event=mic_open_failed error_code=mic_unavailable")
-        raise MicUnavailableError(classify_unavailable_message(exc)) from exc
+        raise MicUnavailableError(classify_unavailable_message(exc, device_name)) from exc
 
 
 def check_device_present(

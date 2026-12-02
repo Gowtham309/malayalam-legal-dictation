@@ -21,6 +21,7 @@ from src.store.json_store import (
 from src.store.validation import (
     MAX_FONT_SIZE_PT,
     MAX_GLOSSARY_TEXT_LEN,
+    MAX_INPUT_DEVICE_NAME_LEN,
     MAX_LINE_SPACING,
     MAX_MARGIN_IN,
     MAX_PRESET_NAME_LEN,
@@ -596,3 +597,75 @@ def test_cleanup_temp_files_preserves_non_dotfile_tmp(tmp_path: Path) -> None:
     assert not dot_tmp.exists()
     assert regular_tmp.is_file()
     assert regular_tmp.read_text(encoding="utf-8") == "keep"
+
+
+def test_store_persists_input_device_name_and_excludes_from_backup(tmp_path: Path) -> None:
+    """AppSettings.input_device_name persists locally, normalizes blanks, and skips backups."""
+    data_dir = tmp_path / "data"
+    store = JsonConfigGlossaryStore(data_dir=data_dir, defaults_dir=DEFAULTS_DIR)
+    store.load_all()
+
+    store.save_settings(AppSettings(input_device_name="  USB Headset Mic  "))
+    reloaded, _, _, warnings = JsonConfigGlossaryStore(
+        data_dir=data_dir, defaults_dir=DEFAULTS_DIR
+    ).load_all()
+    assert warnings == []
+    assert reloaded.input_device_name == "USB Headset Mic"
+
+    backup_path = tmp_path / "legal-studio-backup.json"
+    store.export_backup(backup_path)
+    backup_text = backup_path.read_text(encoding="utf-8")
+    parsed_backup = json.loads(backup_text)
+    assert "settings" not in parsed_backup
+    assert "input_device_name" not in backup_text
+    assert "USB Headset Mic" not in backup_text
+
+    store.save_settings(AppSettings(input_device_name="   "))
+    reset_settings, _, _, _ = JsonConfigGlossaryStore(
+        data_dir=data_dir, defaults_dir=DEFAULTS_DIR
+    ).load_all()
+    assert reset_settings.input_device_name is None
+
+
+def test_store_v2_without_input_device_name_is_backwards_compatible(
+    tmp_path: Path,
+    starter_presets: list[LayoutPreset],
+    starter_glossary: list[GlossaryEntry],
+) -> None:
+    """Existing v2 studio_store.json without input_device_name loads with None default."""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True)
+    v2_legacy_payload = {
+        "schema_version": STORE_SCHEMA_VERSION,
+        "settings": {
+            "engine_profile": "balanced",
+            "cpu_threads": 4,
+            "active_preset_id": "builtin-legal-petition",
+            "formatting": FormattingState().model_dump(mode="json"),
+        },
+        "presets": [p.model_dump(mode="json") for p in starter_presets],
+        "glossary": [g.model_dump(mode="json") for g in starter_glossary],
+    }
+    (data_dir / STORE_FILENAME).write_text(
+        json.dumps(v2_legacy_payload, ensure_ascii=False), encoding="utf-8"
+    )
+
+    settings, presets, glossary, warnings = JsonConfigGlossaryStore(
+        data_dir=data_dir, defaults_dir=DEFAULTS_DIR
+    ).load_all()
+
+    assert warnings == []
+    assert settings.input_device_name is None
+    assert len(presets) == len(starter_presets)
+    assert len(glossary) == len(starter_glossary)
+
+
+def test_store_rejects_control_chars_and_oversized_input_device_name(tmp_path: Path) -> None:
+    """ValidationError is raised for control characters or oversized input_device_name."""
+    store = _make_store(tmp_path)
+    store.load_all()
+
+    with pytest.raises(ValidationError):
+        store.save_settings(AppSettings(input_device_name="Bad\x00Mic"))
+    with pytest.raises(ValidationError):
+        store.save_settings(AppSettings(input_device_name="M" * (MAX_INPUT_DEVICE_NAME_LEN + 1)))

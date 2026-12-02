@@ -15,16 +15,19 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
+from src.app._adapters import _UnavailableAudioSource
+from src.app.workers import AudioWorker
 from src.audio.capture import SoundDeviceAudioSource
 from src.audio.vad_segmenter import VadSegmenter
 from src.domain.constants import AUDIO_SAMPLE_RATE_HZ, VAD_FRAME_SAMPLES
-from src.domain.errors import DomainError, MicDisconnectedError, MicUnavailableError
+from src.domain.errors import DomainError, MicDisconnectedError, MicUnavailableError, ModelLoadError
 from src.domain.models import AudioChunk
 from src.domain.ports import AudioSourcePort
 
 _AUDIO_DIR = Path(__file__).resolve().parents[2] / "src" / "audio"
 _TOTAL_PUSHED_FRAMES = 40
 _WAIT_TIMEOUT_S = 1.5
+_PREFERRED_USB_INDEX = 2
 
 
 class FakePortAudioError(Exception):
@@ -166,6 +169,105 @@ def test_list_input_devices_filters_output_only_and_handles_errors() -> None:
 
     backend.query_error = FakePortAudioError("PortAudio not initialized")
     assert source.list_input_devices() == []
+
+
+def test_list_input_devices_deduplicates_preserving_order() -> None:
+    """list_input_devices deduplicates host-API duplicates while preserving first-seen order."""
+    backend = FakeSoundDeviceBackend(
+        [
+            {"name": "Speakers", "max_input_channels": 0, "hostapi": 0},
+            {"name": "Built-in Mic", "max_input_channels": 2, "hostapi": 0},
+            {"name": "USB Headset Mic", "max_input_channels": 1, "hostapi": 0},
+            {"name": "Built-in Mic", "max_input_channels": 2, "hostapi": 1},
+            {"name": "   ", "max_input_channels": 1, "hostapi": 0},
+        ]
+    )
+    source = SoundDeviceAudioSource(VadSegmenter(ConstantVadRunner()), sd_backend=backend)
+    assert source.list_input_devices() == ["Built-in Mic", "USB Headset Mic"]
+
+
+def test_select_input_device_resolves_default_hostapi_checks_alive_and_detects_unplug() -> None:
+    """Selected mic resolves preferred hostapi index, tracks alive, and alerts on unplug."""
+    backend = FakeSoundDeviceBackend(
+        [
+            {"name": "Built-in Mic", "max_input_channels": 2, "hostapi": 0, "index": 0},
+            {"name": "USB Headset Mic", "max_input_channels": 1, "hostapi": 1, "index": 1},
+            {"name": "USB Headset Mic", "max_input_channels": 1, "hostapi": 0, "index": 2},
+        ]
+    )
+    source = SoundDeviceAudioSource(VadSegmenter(ConstantVadRunner()), sd_backend=backend)
+    errors: list[DomainError] = []
+
+    source.select_input_device("USB Headset Mic")
+    assert source.check_device_alive() is True
+    source.start(lambda _: None, lambda _: None, errors.append)
+    try:
+        assert backend.stream is not None
+        assert backend.stream.device == _PREFERRED_USB_INDEX
+        assert source.check_device_alive() is True
+
+        backend.devices[_PREFERRED_USB_INDEX] = {
+            "name": "Replacement Mic",
+            "max_input_channels": 1,
+            "hostapi": 0,
+            "index": _PREFERRED_USB_INDEX,
+        }
+        assert source.check_device_alive() is False
+        _wait_for_errors(errors)
+        assert len(errors) == 1
+        assert isinstance(errors[0], MicDisconnectedError)
+    finally:
+        source.discard_buffers()
+
+    source.select_input_device("   ")
+    source.start(lambda _: None, lambda _: None, lambda _: None)
+    try:
+        assert backend.stream is not None
+        assert backend.stream.device is None
+    finally:
+        source.discard_buffers()
+
+
+def test_selected_missing_mic_raises_mic_unavailable_without_fallback() -> None:
+    """Missing selected mic raises plain-word MicUnavailableError naming it with no fallback."""
+    backend = FakeSoundDeviceBackend([{"name": "Built-in Mic", "max_input_channels": 2}])
+    source = SoundDeviceAudioSource(
+        VadSegmenter(ConstantVadRunner()),
+        device_name="USB Headset Mic",
+        sd_backend=backend,
+    )
+    assert source.check_device_alive() is False
+    with pytest.raises(MicUnavailableError, match="USB Headset Mic"):
+        source.start(lambda _: None, lambda _: None, lambda _: None)
+    assert backend.stream is None
+
+
+def test_audio_worker_and_unavailable_source_implement_updated_audio_port() -> None:
+    """AudioWorker forwards select_input_device and _UnavailableAudioSource implements port."""
+    backend = FakeSoundDeviceBackend(
+        [
+            {"name": "Built-in Mic", "max_input_channels": 2},
+            {"name": "USB Headset Mic", "max_input_channels": 1},
+        ]
+    )
+    inner = SoundDeviceAudioSource(VadSegmenter(ConstantVadRunner()), sd_backend=backend)
+    worker = AudioWorker(inner, lambda: None)
+    assert isinstance(worker, AudioSourcePort)
+    assert worker.list_input_devices() == ["Built-in Mic", "USB Headset Mic"]
+    worker.select_input_device("USB Headset Mic")
+    worker.start(lambda _: None, lambda _: None, lambda _: None)
+    try:
+        assert backend.stream is not None
+        assert backend.stream.device == 1
+    finally:
+        worker.shutdown()
+
+    unavailable = _UnavailableAudioSource(ModelLoadError("VAD model missing"))
+    assert isinstance(unavailable, AudioSourcePort)
+    assert unavailable.list_input_devices() == []
+    unavailable.select_input_device("USB Headset Mic")
+    with pytest.raises(ModelLoadError, match="VAD model missing"):
+        unavailable.start(lambda _: None, lambda _: None, lambda _: None)
 
 
 def test_g01_missing_mic_and_permission_denied_raise_plain_mic_unavailable_error() -> None:

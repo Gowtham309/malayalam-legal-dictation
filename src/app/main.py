@@ -122,6 +122,18 @@ class _BootstrapController:
             self._view.on_session_state(self._state, None)
             self._view.on_undo_available(False)
 
+    def list_input_devices(self) -> list[str]:
+        return []
+
+    def select_input_device(self, device_name: str | None) -> None:
+        if self._state == SessionState.LISTENING:
+            return
+        settings, _, _, _ = self._store.load_all()
+        normalized = device_name.strip() if isinstance(device_name, str) else None
+        self._store.save_settings(
+            settings.model_copy(update={"input_device_name": normalized or None})
+        )
+
     def trigger_command(self, cmd: VoiceCommand) -> None:
         _LOGGER.info("action=trigger_command cmd=%s", cmd.value)
 
