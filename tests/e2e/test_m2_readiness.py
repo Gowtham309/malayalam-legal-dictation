@@ -913,3 +913,18 @@ def test_s12_40_minute_confidential_zero_disk_and_log_trace_audit(
     assert warnings == []
     assert {p.name for p in presets} == {"Legal Petition", "Affidavit", "Court Notice"}
     assert len(glossary) > 0
+
+
+def test_fresh_subprocess_import_main_without_circular_pydantic_error() -> None:
+    """Launching `python -m src.app.main` cleanly loads Pydantic before shiboken6."""
+    repo_root = Path(__file__).resolve().parents[2]
+    proc = subprocess.run(
+        [sys.executable, "-c", "import src.app.main; print('MAIN_IMPORT_OK')"],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "MAIN_IMPORT_OK" in proc.stdout
