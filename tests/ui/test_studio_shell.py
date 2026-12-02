@@ -6,7 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
+from PySide6.QtGui import QPalette
+from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QPushButton, QWidget
 from pytestqt.qtbot import QtBot
 
 from src.app import main as app_main
@@ -23,6 +24,7 @@ from src.domain.models import (
 from src.domain.ports import ConfigStorePort, DictationControllerPort, StudioViewPort
 from src.ui import win32_style
 from src.ui.studio_window import StudioMainWindow
+from src.ui.theme import STUDIO_QSS
 from src.ui.widgets.formatting_bar import FormattingPanel, PresetGlossaryPanel
 from src.ui.widgets.session_bar import LiveMicPanel, SessionHeaderWidget
 from src.ui.widgets.toolbar_panel import CommandToolbarPanel
@@ -346,3 +348,32 @@ def test_app_bootstrap_store_controller_and_main(
     monkeypatch.setattr(app, "exec", lambda: 0)
     assert app_main.main() == 0
     assert app_main._load_studio_window_cls() is StudioMainWindow
+
+
+def test_studio_shell_light_theme_palette_qss_and_unclipped_layout(
+    qtbot: QtBot,
+    fake_config_store: FakeConfigStore,
+    fake_controller: FakeDictationController,
+) -> None:
+    """Studio theme forces light QPalette, dark QSS text/popups, and unclipped button rows."""
+    assert "QLabel { color: #111827; }" in STUDIO_QSS
+    assert "QComboBox QAbstractItemView" in STUDIO_QSS
+    assert "min-height: 24px;" in STUDIO_QSS
+
+    window = _build_window(qtbot, fake_config_store, fake_controller)
+    assert window.width() >= window.minimumSizeHint().width()
+    assert window.height() >= window.minimumSizeHint().height()
+
+    preset_panel = window.findChild(PresetGlossaryPanel)
+    assert preset_panel is not None
+    summary_pal = preset_panel.preset_summary_label.palette()
+    assert summary_pal.color(QPalette.ColorRole.WindowText).name() == "#111827"
+
+    for combo in window.findChildren(QComboBox):
+        view_pal = combo.view().palette()
+        assert view_pal.color(QPalette.ColorRole.Text).name() == "#111827"
+        assert view_pal.color(QPalette.ColorRole.Base).name() == "#ffffff"
+
+    for button in window.findChildren(QPushButton):
+        if button.isVisible():
+            assert button.height() >= button.minimumSizeHint().height()

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import ctypes
 import logging
-from collections.abc import Iterator
+import sys
+from collections import deque
+from collections.abc import Buffer, Iterator
 from contextlib import contextmanager
+from ctypes import wintypes
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import pythoncom
 import pywintypes
@@ -27,6 +31,11 @@ RPC_E_SERVERCALL_RETRYLATER = -2147417946
 MK_E_UNAVAILABLE = -2147221021
 WD_NO_PROTECTION = -1
 MODAL_HRESULTS = frozenset({RPC_E_CALL_REJECTED, RPC_E_SERVERCALL_RETRYLATER})
+_WORD_WINDOW_CLASS = "OpusApp"
+_WORD_DOC_CLASS = "_WwG"
+_OBJID_NATIVEOM = -16
+_CLASS_NAME_BUF_LEN = 256
+_WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +88,99 @@ def _com_guard(context: str) -> Iterator[None]:
         raise WordFocusError("Microsoft Word window is unavailable or closed.") from exc
 
 
+def _configure_word_user32(user32: Any) -> None:
+    specs: tuple[tuple[str, list[Any], Any], ...] = (
+        ("IsWindowVisible", [wintypes.HWND], wintypes.BOOL),
+        ("GetClassNameW", [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
+        ("EnumWindows", [_WNDENUMPROC, wintypes.LPARAM], wintypes.BOOL),
+        (
+            "FindWindowExW",
+            [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR],
+            wintypes.HWND,
+        ),
+    )
+    for name, argtypes, restype in specs:
+        fn = getattr(user32, name, None)
+        if fn is not None and hasattr(fn, "argtypes"):
+            fn.argtypes = argtypes
+            fn.restype = restype
+
+
+def _enum_visible_opus_windows(user32: Any) -> list[int]:
+    hwnds: list[int] = []
+    buf = ctypes.create_unicode_buffer(_CLASS_NAME_BUF_LEN)
+
+    def _proc(hwnd: int, _lparam: int) -> bool:
+        hwnd_int = int(hwnd or 0)
+        if user32.IsWindowVisible(wintypes.HWND(hwnd_int)):
+            length = int(user32.GetClassNameW(wintypes.HWND(hwnd_int), buf, _CLASS_NAME_BUF_LEN))
+            if length > 0 and buf.value[:length] == _WORD_WINDOW_CLASS:
+                hwnds.append(hwnd_int)
+        return True
+
+    user32.EnumWindows(_WNDENUMPROC(_proc), 0)
+    return hwnds
+
+
+def _find_child_wwg(user32: Any, root_hwnd: int) -> int:
+    direct = int(user32.FindWindowExW(wintypes.HWND(root_hwnd), None, _WORD_DOC_CLASS, None) or 0)
+    if direct:
+        return direct
+    queue: deque[int] = deque([root_hwnd])
+    buf = ctypes.create_unicode_buffer(_CLASS_NAME_BUF_LEN)
+    while queue:
+        parent, child = queue.popleft(), 0
+        while child := int(
+            user32.FindWindowExW(wintypes.HWND(parent), wintypes.HWND(child), None, None) or 0
+        ):
+            length = int(user32.GetClassNameW(wintypes.HWND(child), buf, _CLASS_NAME_BUF_LEN))
+            if length > 0 and buf.value[:length] == _WORD_DOC_CLASS:
+                return child
+            queue.append(child)
+    return 0
+
+
+def _dispatch_app_from_wwg(oleacc: Any, wwg_hwnd: int) -> Any:
+    iid_bytes = bytes(memoryview(cast(Buffer, pythoncom.IID_IDispatch)))
+    iid_buf = ctypes.create_string_buffer(iid_bytes, len(iid_bytes))
+    disp_ptr = ctypes.c_void_p()
+    try:
+        oleacc.AccessibleObjectFromWindow(
+            wintypes.HWND(wwg_hwnd),
+            wintypes.DWORD(_OBJID_NATIVEOM & 0xFFFFFFFF),
+            iid_buf,
+            ctypes.byref(disp_ptr),
+        )
+        if not disp_ptr.value:
+            return None
+        raw_disp = pythoncom.ObjectFromAddress(int(disp_ptr.value), pythoncom.IID_IDispatch)
+        om_obj: Any = win32com.client.Dispatch(raw_disp)
+        return om_obj.Application
+    except (OSError, pywintypes.com_error, pythoncom.com_error):
+        return None
+
+
+def _find_word_app_via_window() -> Any:
+    """Fallback ROT lookup: locate Word.Application via visible OpusApp/_WwG window."""
+    windll: Any = getattr(ctypes, "windll", None)
+    oledll: Any = getattr(ctypes, "oledll", None)
+    if windll is None or oledll is None:
+        return None
+    try:
+        user32 = windll.user32
+        oleacc = oledll.oleacc
+        _configure_word_user32(user32)
+        for opus_hwnd in _enum_visible_opus_windows(user32):
+            wwg_hwnd = _find_child_wwg(user32, opus_hwnd)
+            if wwg_hwnd:
+                app = _dispatch_app_from_wwg(oleacc, wwg_hwnd)
+                if app is not None:
+                    return app
+    except (OSError, pywintypes.com_error, pythoncom.com_error) as exc:
+        LOGGER.debug("word_window_fallback_failed error_type=%s", type(exc).__name__)
+    return None
+
+
 class PyWin32WordComClient:
     """Live pywin32 COM client (all win32com/pywintypes calls isolated here)."""
 
@@ -87,7 +189,7 @@ class PyWin32WordComClient:
             return win32com.client.GetActiveObject("Word.Application")
         except (pywintypes.com_error, pythoncom.com_error) as exc:
             if _extract_hresult(exc) == MK_E_UNAVAILABLE:
-                return None
+                return _find_word_app_via_window() if sys.platform == "win32" else None
             with _com_guard("get_active_object"):
                 raise
 

@@ -22,7 +22,7 @@ from src.ui.widgets.session_bar import LiveMicPanel, SessionHeaderWidget
 from src.ui.widgets.toolbar_panel import CommandToolbarPanel
 from src.ui.win32_style import apply_noactivate_toolbar
 
-_MIN_W, _MIN_H, _DEF_W, _DEF_H = 780, 480, 960, 530
+_MIN_W, _MIN_H, _DEF_W, _DEF_H = 880, 620, 1020, 670
 _BACKUP_TIP_ON = "Export or import local presets and glossary backup"
 _BACKUP_TIP_OFF = "Backup / Restore is unavailable until configured"
 
@@ -122,6 +122,8 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self._apply_session_state(SessionState.IDLE, None)
         self._refresh_from_store(apply_formatting=True)
         self.set_backup_opener(on_open_backup)
+        hint = self.sizeHint().expandedTo(self.minimumSizeHint())
+        self.resize(max(_DEF_W, hint.width()), max(_DEF_H, hint.height()))
         self._popup_filter = _PopupHwndFilter(self, self._notify_whitelisted_hwnds)
         self._popup_filter.attach()
 

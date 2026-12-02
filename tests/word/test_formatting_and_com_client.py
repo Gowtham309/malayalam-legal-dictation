@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import ctypes
+
 import pytest
+import pythoncom
 import pywintypes
 import win32com.client
 
@@ -14,6 +17,7 @@ from src.word.com_client import (
     RPC_E_CALL_REJECTED,
     WD_NO_PROTECTION,
     PyWin32WordComClient,
+    _find_word_app_via_window,
 )
 from src.word.formatting import (
     POINTS_PER_INCH,
@@ -338,3 +342,84 @@ def test_pywin32_client_insert_delete_preset_heading_and_body(
     doc.para_start = len(doc.text)
     doc.para_end = len(doc.text)
     assert client.is_current_paragraph_empty() is True
+
+
+def test_pywin32_client_get_app_falls_back_to_window_on_mk_e_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When GetActiveObject raises MK_E_UNAVAILABLE, _get_app falls back to window lookup."""
+    doc = _FakeComDocument("Fresh Word Doc\r")
+    fallback_app = _FakeWordApp(doc=doc)
+    fallback_calls: list[int] = []
+
+    def _raise_unavailable(_prog_id: str) -> object:
+        raise pywintypes.com_error(MK_E_UNAVAILABLE, "Unavailable", None, None)
+
+    def _fake_window_lookup() -> object:
+        fallback_calls.append(1)
+        return fallback_app
+
+    monkeypatch.setattr(win32com.client, "GetActiveObject", _raise_unavailable)
+    monkeypatch.setattr("src.word.com_client._find_word_app_via_window", _fake_window_lookup)
+
+    client = PyWin32WordComClient()
+    snap = client.get_snapshot()
+
+    assert fallback_calls == [1]
+    assert snap is not None
+    assert snap.hwnd == _OTHER_HWND
+    assert "Writ_Petition.docx" in snap.doc_id
+
+
+def test_find_word_app_via_window_enumerates_opusapp_and_handles_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """_find_word_app_via_window locates _WwG under OpusApp and returns None on OS/COM errors."""
+    opus_hwnd = 101
+    wwg_hwnd = 202
+    fake_app = _FakeWordApp(doc=_FakeComDocument("Body\r"))
+    fake_om = type("OM", (), {"Application": fake_app})()
+
+    class _FakeUser32:
+        def IsWindowVisible(self, hwnd: object) -> int:  # noqa: N802
+            return 1 if int(getattr(hwnd, "value", hwnd)) == opus_hwnd else 0
+
+        def GetClassNameW(self, hwnd: object, buf: object, _size: int) -> int:  # noqa: N802
+            hwnd_val = int(getattr(hwnd, "value", hwnd))
+            name = "OpusApp" if hwnd_val == opus_hwnd else "_WwG"
+            buf.value = name  # type: ignore[attr-defined]
+            return len(name)
+
+        def EnumWindows(self, proc: object, lparam: int) -> int:  # noqa: N802
+            proc(opus_hwnd, lparam)  # type: ignore[operator]
+            return 1
+
+        def FindWindowExW(  # noqa: N802
+            self, parent: object, _after: object, cls: object, _win: object
+        ) -> int:
+            parent_val = int(getattr(parent, "value", parent))
+            if parent_val == opus_hwnd and cls == "_WwG":
+                return wwg_hwnd
+            return 0
+
+    class _FakeOleacc:
+        def __init__(self, *, fail: bool = False) -> None:
+            self._fail = fail
+
+        def AccessibleObjectFromWindow(  # noqa: N802
+            self, _hwnd: object, _obj_id: object, _iid: object, ppv: object
+        ) -> int:
+            if self._fail:
+                raise OSError("oleacc unavailable")
+            ctypes.cast(ppv, ctypes.POINTER(ctypes.c_void_p)).contents.value = 9999  # type: ignore[arg-type]
+            return 0
+
+    monkeypatch.setattr(ctypes, "windll", type("W", (), {"user32": _FakeUser32()})())
+    monkeypatch.setattr(ctypes, "oledll", type("O", (), {"oleacc": _FakeOleacc()})())
+    monkeypatch.setattr(pythoncom, "ObjectFromAddress", lambda _addr, _iid: object())
+    monkeypatch.setattr(win32com.client, "Dispatch", lambda _raw: fake_om)
+
+    assert _find_word_app_via_window() is fake_app
+
+    monkeypatch.setattr(ctypes, "oledll", type("O", (), {"oleacc": _FakeOleacc(fail=True)})())
+    assert _find_word_app_via_window() is None

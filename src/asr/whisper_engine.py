@@ -3,7 +3,7 @@
 import logging
 import time
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Sequence, Sized
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -22,6 +22,7 @@ from src.domain.errors import ModelLoadError
 from src.domain.models import AudioChunk, GlossaryEntry
 
 LOGGER = logging.getLogger(__name__)
+_MAX_PROMPT_HOTWORDS_TOKENS = 180
 
 
 class _SegmentProtocol(Protocol):
@@ -115,6 +116,46 @@ def _select_hotwords(glossary: Sequence[GlossaryEntry]) -> tuple[str | None, int
     return ", ".join(selected), len(selected)
 
 
+def _fit_hotwords_to_budget(model: object, initial_prompt: str, hotwords: str | None) -> str | None:
+    """Trim trailing hotwords so prompt + hotwords stay within the 448-token decoder budget."""
+    if hotwords is None:
+        return None
+    tokenizer = getattr(model, "hf_tokenizer", None)
+    encode_fn = getattr(tokenizer, "encode", None) if tokenizer is not None else None
+    if not callable(encode_fn):
+        return hotwords
+    prompt_tokens = len(cast(Sized, encode_fn(initial_prompt))) if initial_prompt else 0
+    if prompt_tokens > _MAX_PROMPT_HOTWORDS_TOKENS:
+        return None
+    terms = [term.strip() for term in hotwords.split(",") if term.strip()]
+    while terms:
+        candidate = ", ".join(terms)
+        if prompt_tokens + len(cast(Sized, encode_fn(candidate))) <= _MAX_PROMPT_HOTWORDS_TOKENS:
+            return candidate
+        terms.pop()
+    return None
+
+
+def _run_transcribe(
+    model: _WhisperModelProtocol,
+    pcm: NDArray[np.float32],
+    beam_size: int,
+    initial_prompt: str | None,
+    hotwords: str | None,
+) -> list[str]:
+    segments, _info = model.transcribe(
+        pcm,
+        language="ml",
+        beam_size=beam_size,
+        vad_filter=False,
+        condition_on_previous_text=False,
+        initial_prompt=initial_prompt,
+        prefix=None,
+        hotwords=hotwords,
+    )
+    return [cleaned for seg in segments if (cleaned := seg.text.strip())]
+
+
 def _decode_segments(
     model: _WhisperModelProtocol,
     spec: ModelProfileSpec,
@@ -123,25 +164,20 @@ def _decode_segments(
 ) -> str:
     """Run offline faster-whisper inference on contiguous PCM and normalize to NFC."""
     pcm = np.ascontiguousarray(chunk.pcm, dtype=np.float32)
+    fitted = _fit_hotwords_to_budget(model, spec.initial_prompt, hotwords)
     try:
-        segments, _info = model.transcribe(
-            pcm,
-            language="ml",
-            beam_size=spec.beam_size,
-            vad_filter=False,
-            condition_on_previous_text=False,
-            initial_prompt=spec.initial_prompt,
-            prefix=None,
-            hotwords=hotwords,
-        )
-        parts = [cleaned for seg in segments if (cleaned := seg.text.strip())]
+        try:
+            parts = _run_transcribe(model, pcm, spec.beam_size, spec.initial_prompt, fitted)
+        except RuntimeError as exc:
+            if "448" not in str(exc) and "position encodings" not in str(exc):
+                raise
+            LOGGER.warning("asr_prompt_budget_fallback seq_id=%d", chunk.seq_id)
+            parts = _run_transcribe(model, pcm, spec.beam_size, None, None)
     except ModelLoadError:
         raise
     except Exception as exc:
         LOGGER.warning(
-            "asr_transcribe_failed seq_id=%d error_type=%s",
-            chunk.seq_id,
-            type(exc).__name__,
+            "asr_transcribe_failed seq_id=%d error_type=%s", chunk.seq_id, type(exc).__name__
         )
         raise ModelLoadError(
             "Offline speech transcription failed. Please reload the speech profile.",

@@ -13,7 +13,7 @@ import pytest
 from numpy.typing import NDArray
 
 from src.asr.profile_catalog import REQUIRED_MODEL_FILES, get_profile_spec
-from src.asr.whisper_engine import OfflineWhisperEngine
+from src.asr.whisper_engine import OfflineWhisperEngine, _fit_hotwords_to_budget
 from src.domain.enums import EngineProfile
 from src.domain.errors import ModelLoadError
 from src.domain.models import AudioChunk, GlossaryEntry
@@ -24,6 +24,8 @@ FAST_LOW_RAM_BEAM_SIZE = 2
 BALANCED_BEAM_SIZE = 1
 DEFAULT_THREADS = 4
 SAMPLE_RATE_HZ = 16000
+TOKEN_BUDGET = 180
+EXPECTED_RETRY_CALLS = 2
 
 
 @dataclass(frozen=True)
@@ -375,3 +377,71 @@ def test_s12_offline_engine_writes_zero_audio_or_transcript_to_disk_or_logs(
     assert "Mathew Joseph" not in joined_logs
     assert "88/2026" not in joined_logs
     assert "ജാമ്യം" not in joined_logs
+
+
+class _FakeTokenizer:
+    """Deterministic char-per-token stub for _fit_hotwords_to_budget tests."""
+
+    def encode(self, text: str) -> list[int]:
+        return list(range(len(text)))
+
+
+def test_fit_hotwords_to_budget_trims_overflowing_terms_and_checks_prompt() -> None:
+    """_fit_hotwords_to_budget must drop trailing terms until prompt + hotwords <= 180."""
+    model_with_tok = type("TokModel", (), {"hf_tokenizer": _FakeTokenizer()})()
+
+    assert _fit_hotwords_to_budget(model_with_tok, "prompt", None) is None
+    assert _fit_hotwords_to_budget(model_with_tok, "x" * (TOKEN_BUDGET + 1), "CrPC, BNS") is None
+
+    prompt = "p" * 100
+    hotwords = ", ".join(f"Term{i:02d}" for i in range(20))
+    fitted = _fit_hotwords_to_budget(model_with_tok, prompt, hotwords)
+    assert fitted is not None
+    assert len(prompt) + len(fitted) <= TOKEN_BUDGET
+    assert fitted.startswith("Term00")
+    assert "Term19" not in fitted
+
+
+def test_transcribe_retries_once_without_prompt_on_448_position_encoding_error(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """448-position RuntimeError triggers one retry without prompt/hotwords, then fails."""
+    _create_valid_model_dir(tmp_path, EngineProfile.BALANCED)
+    calls: list[dict[str, object]] = []
+
+    class _RetryModel:
+        def transcribe(
+            self, _audio: NDArray[np.float32], **kwargs: object
+        ) -> tuple[list[_FakeSegment], object]:
+            calls.append(dict(kwargs))
+            if len(calls) == 1:
+                raise RuntimeError(
+                    "No position encodings are defined for positions >= 448, but got position 448"
+                )
+            return [_FakeSegment("ഹർജി")], object()
+
+    engine = OfflineWhisperEngine(tmp_path, model_factory=lambda *_: _RetryModel())
+    engine.load_profile(EngineProfile.BALANCED)
+    engine.update_bias([GlossaryEntry(id="g1", canonical="CrPC", script="en")])
+
+    with caplog.at_level(logging.WARNING, logger="src.asr.whisper_engine"):
+        text = engine.transcribe(_make_chunk(seq_id=9))
+
+    assert text == "ഹർജി"
+    assert len(calls) == EXPECTED_RETRY_CALLS
+    assert calls[0]["initial_prompt"] is not None
+    assert calls[0]["hotwords"] == "CrPC"
+    assert calls[1]["initial_prompt"] is None
+    assert calls[1]["hotwords"] is None
+    assert any("asr_prompt_budget_fallback seq_id=9" in r.getMessage() for r in caplog.records)
+
+    always_448 = _StubWhisperModel(
+        error=RuntimeError("No position encodings are defined for positions >= 448")
+    )
+    failing_engine = OfflineWhisperEngine(tmp_path, model_factory=lambda *_: always_448)
+    failing_engine.load_profile(EngineProfile.BALANCED)
+    with pytest.raises(ModelLoadError) as exc_info:
+        failing_engine.transcribe(_make_chunk(seq_id=10))
+    assert exc_info.value.code == "transcription_failed"
+    assert len(always_448.calls) == EXPECTED_RETRY_CALLS
