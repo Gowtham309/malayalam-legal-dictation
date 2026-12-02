@@ -445,3 +445,37 @@ def test_transcribe_retries_once_without_prompt_on_448_position_encoding_error(
         failing_engine.transcribe(_make_chunk(seq_id=10))
     assert exc_info.value.code == "transcription_failed"
     assert len(always_448.calls) == EXPECTED_RETRY_CALLS
+
+
+def test_transcribe_passes_deterministic_flags_and_filters_hallucinated_segments(
+    tmp_path: Path,
+) -> None:
+    """transcribe disables temperature fallback and strips degenerate/foreign-script output."""
+
+    @dataclass(frozen=True)
+    class _RichSegment:
+        text: str
+        no_speech_prob: float = 0.0
+        compression_ratio: float = 1.1
+        avg_logprob: float = -0.3
+
+    _create_valid_model_dir(tmp_path, EngineProfile.BALANCED)
+    stub_model = _StubWhisperModel(
+        segments=[
+            _RichSegment("കുകുചുചു", compression_ratio=4.2),  # type: ignore[list-item]
+            _RichSegment("ഹർജി", no_speech_prob=0.85),  # type: ignore[list-item]
+            _RichSegment("noise", avg_logprob=-1.8),  # type: ignore[list-item]
+            _RichSegment("കോടതി\ufffd 갔了喔 High Court ₹500"),  # type: ignore[list-item]
+        ]
+    )
+    engine = OfflineWhisperEngine(tmp_path, model_factory=lambda *_: stub_model)
+    engine.load_profile(EngineProfile.BALANCED)
+
+    output = engine.transcribe(_make_chunk(seq_id=12))
+
+    assert output == "കോടതി High Court ₹500"
+    _, kwargs = stub_model.calls[0]
+    assert kwargs["temperature"] == 0.0
+    assert kwargs["without_timestamps"] is True
+    assert kwargs["suppress_blank"] is True
+    assert kwargs["max_new_tokens"] > 0

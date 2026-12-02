@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QAbstractButton, QLabel, QPushButton, QWidget
 from pytestqt.qtbot import QtBot
 
 from src.domain.constants import OFFLINE_BADGE_TEXT
-from src.domain.enums import AlertLevel, PauseReason, SessionState
+from src.domain.enums import AlertLevel, EngineProfile, PauseReason, SessionState
 from src.domain.models import SafetyAlert
 from src.ui.widgets.session_bar import SessionBar
 
@@ -214,3 +214,25 @@ def test_session_bar_safety_alert_severity_banners_and_guidance(
     assert not bar.safety_banner.isVisible()
     assert not bar.alert_guidance_label.isVisible()
     assert bar.safety_banner.text() == ""
+
+
+def test_session_bar_engine_profile_selector_sync_and_lock(qtbot: QtBot) -> None:
+    """Speech Engine selector emits changes cleanly and disables during LISTENING."""
+    bar = _build_session_bar(qtbot)
+    assert bar.engine_profile_combo.isEnabled()
+    assert bar.engine_profile_combo.focusPolicy() == Qt.FocusPolicy.NoFocus
+
+    emitted: list[EngineProfile] = []
+    bar.engine_profile_changed.connect(emitted.append)
+    bar.set_engine_profile(EngineProfile.FAST_LOW_RAM)
+    assert emitted == []
+
+    balanced_idx = bar.engine_profile_combo.findData(EngineProfile.BALANCED.value)
+    assert balanced_idx >= 0
+    bar.engine_profile_combo.setCurrentIndex(balanced_idx)
+    assert emitted == [EngineProfile.BALANCED]
+
+    bar.on_session_state(SessionState.LISTENING)
+    assert not bar.engine_profile_combo.isEnabled()
+    bar.on_session_state(SessionState.PAUSED)
+    assert bar.engine_profile_combo.isEnabled()

@@ -16,13 +16,25 @@ from src.asr.profile_catalog import (
     find_missing_model_files,
     get_profile_spec,
 )
-from src.domain.constants import ASR_MAX_HOTWORDS, DEFAULT_CPU_THREADS
+from src.domain.constants import (
+    ASR_MAX_HOTWORDS,
+    DEFAULT_CPU_THREADS,
+    MALAYALAM_UNICODE_END,
+    MALAYALAM_UNICODE_START,
+)
 from src.domain.enums import EngineProfile
 from src.domain.errors import ModelLoadError
 from src.domain.models import AudioChunk, GlossaryEntry
 
 LOGGER = logging.getLogger(__name__)
 _MAX_PROMPT_HOTWORDS_TOKENS = 180
+_MAX_NEW_TOKENS = 96
+_MAX_NO_SPEECH_PROB = 0.7
+_MAX_COMPRESSION_RATIO = 2.4
+_MIN_AVG_LOGPROB = -1.2
+_ASCII_PRINTABLE_START = 0x0020
+_ASCII_PRINTABLE_END = 0x007E
+_ALLOWED_EXTRA_CHARS = frozenset("₹—\u2013\u2018\u2019\u201c\u201d•…\u200c\u200d")
 
 
 class _SegmentProtocol(Protocol):
@@ -136,6 +148,34 @@ def _fit_hotwords_to_budget(model: object, initial_prompt: str, hotwords: str | 
     return None
 
 
+def _is_allowed_transcript_char(ch: str) -> bool:
+    if ch == "\ufffd":
+        return False
+    code = ord(ch)
+    if MALAYALAM_UNICODE_START <= code <= MALAYALAM_UNICODE_END:
+        return True
+    if _ASCII_PRINTABLE_START <= code <= _ASCII_PRINTABLE_END:
+        return True
+    return ch in _ALLOWED_EXTRA_CHARS or ch.isspace()
+
+
+def _sanitize_transcript_text(text: str) -> str:
+    nfc = unicodedata.normalize("NFC", text)
+    filtered = "".join(ch for ch in nfc if _is_allowed_transcript_char(ch))
+    return " ".join(filtered.split()).strip()
+
+
+def _is_valid_segment(seg: _SegmentProtocol) -> bool:
+    no_speech = getattr(seg, "no_speech_prob", None)
+    if isinstance(no_speech, int | float) and no_speech >= _MAX_NO_SPEECH_PROB:
+        return False
+    comp = getattr(seg, "compression_ratio", None)
+    if isinstance(comp, int | float) and comp > _MAX_COMPRESSION_RATIO:
+        return False
+    avg_lp = getattr(seg, "avg_logprob", None)
+    return not (isinstance(avg_lp, int | float) and avg_lp < _MIN_AVG_LOGPROB)
+
+
 def _run_transcribe(
     model: _WhisperModelProtocol,
     pcm: NDArray[np.float32],
@@ -147,13 +187,29 @@ def _run_transcribe(
         pcm,
         language="ml",
         beam_size=beam_size,
+        temperature=0.0,
         vad_filter=False,
         condition_on_previous_text=False,
         initial_prompt=initial_prompt,
         prefix=None,
         hotwords=hotwords,
+        without_timestamps=True,
+        suppress_blank=True,
+        no_speech_threshold=0.6,
+        log_prob_threshold=-1.0,
+        compression_ratio_threshold=2.2,
+        repetition_penalty=1.15,
+        no_repeat_ngram_size=3,
+        max_new_tokens=_MAX_NEW_TOKENS,
     )
-    return [cleaned for seg in segments if (cleaned := seg.text.strip())]
+    parts: list[str] = []
+    for seg in segments:
+        if not _is_valid_segment(seg):
+            continue
+        cleaned = _sanitize_transcript_text(seg.text)
+        if cleaned:
+            parts.append(cleaned)
+    return parts
 
 
 def _decode_segments(
@@ -183,7 +239,7 @@ def _decode_segments(
             "Offline speech transcription failed. Please reload the speech profile.",
             code="transcription_failed",
         ) from exc
-    return unicodedata.normalize("NFC", " ".join(parts)).strip()
+    return _sanitize_transcript_text(" ".join(parts))
 
 
 class OfflineWhisperEngine:

@@ -12,7 +12,14 @@ from pytestqt.qtbot import QtBot
 
 from src.app import main as app_main
 from src.domain.constants import APP_DISPLAY_NAME, OFFLINE_BADGE_TEXT
-from src.domain.enums import AlertLevel, Alignment, PauseReason, SessionState, VoiceCommand
+from src.domain.enums import (
+    AlertLevel,
+    Alignment,
+    EngineProfile,
+    PauseReason,
+    SessionState,
+    VoiceCommand,
+)
 from src.domain.models import (
     AppSettings,
     BackupPayload,
@@ -215,6 +222,13 @@ def test_studio_shell_formatting_and_preset_controls(
 
     preset_panel.set_presets([], "")
     assert preset_panel.preset_summary_label.text() == "No preset selected"
+
+    mic_panel = window.findChild(LiveMicPanel)
+    assert mic_panel is not None
+    fast_idx = mic_panel.engine_profile_combo.findData(EngineProfile.FAST_LOW_RAM.value)
+    assert fast_idx >= 0
+    mic_panel.engine_profile_combo.setCurrentIndex(fast_idx)
+    assert fake_config_store.settings.engine_profile == EngineProfile.FAST_LOW_RAM
 
 
 def test_studio_shell_whitelisted_hwnds_includes_visible_top_level_popups(

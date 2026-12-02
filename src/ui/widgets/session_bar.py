@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.domain.constants import APP_DISPLAY_NAME, OFFLINE_BADGE_TEXT
-from src.domain.enums import PauseReason, SessionState
+from src.domain.enums import EngineProfile, PauseReason, SessionState
 from src.domain.models import SafetyAlert
 from src.ui.theme import make_badge, make_button, set_variant
 from src.ui.widgets._session_parts import (
@@ -185,6 +185,7 @@ class SessionBar(QWidget):
     start_requested = Signal()
     pause_requested = Signal()
     stop_requested = Signal()
+    engine_profile_changed = Signal(object)
     alert_dismissed = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -202,6 +203,7 @@ class SessionBar(QWidget):
         self.mic_panel.start_clicked.connect(self.start_requested.emit)
         self.mic_panel.pause_clicked.connect(self.pause_requested.emit)
         self.mic_panel.stop_clicked.connect(self.stop_requested.emit)
+        self.mic_panel.engine_profile_changed.connect(self.engine_profile_changed.emit)
         self.header.alert_dismissed.connect(self.alert_dismissed.emit)
 
         self.offline_badge = self.header.offline_badge
@@ -214,8 +216,13 @@ class SessionBar(QWidget):
         self.start_btn = self.mic_panel.start_btn
         self.pause_btn = self.mic_panel.pause_btn
         self.stop_btn = self.mic_panel.stop_btn
+        self.engine_profile_combo = self.mic_panel.engine_profile_combo
         self.mic_bar = self.mic_panel.mic_bar
         self.mic_level_label = self.mic_panel.mic_level_label
+
+    def set_engine_profile(self, profile: EngineProfile) -> None:
+        """Sync the offline speech engine profile selector."""
+        self.mic_panel.set_engine_profile(profile)
 
     @property
     def state(self) -> SessionState:

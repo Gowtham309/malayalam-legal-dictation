@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QCloseEvent, QShowEvent
 
 from src.domain.constants import APP_DISPLAY_NAME
-from src.domain.enums import AlertLevel, SessionState
+from src.domain.enums import AlertLevel, EngineProfile, SessionState
 from src.domain.errors import DomainError
 from src.domain.models import FormattingState, GlossaryEntry, LayoutPreset, SafetyAlert
 from src.domain.ports import ConfigStorePort, DictationControllerPort
@@ -131,6 +131,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self._mic_panel.start_clicked.connect(self._controller.start_or_resume)
         self._mic_panel.pause_clicked.connect(self._controller.pause)
         self._mic_panel.stop_clicked.connect(self._controller.stop)
+        self._mic_panel.engine_profile_changed.connect(self._on_engine_profile_changed)
         self._toolbar_panel.command_triggered.connect(self._controller.trigger_command)
         self._toolbar_panel.undo_clicked.connect(self._controller.undo_last_phrase)
         self._fmt_panel.formatting_changed.connect(self._controller.update_formatting)
@@ -155,6 +156,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         valid = isinstance(cur, str) and any(p.id == cur for p in presets)
         self._preset_panel.set_presets(presets, cur if valid else settings.active_preset_id)
         self._preset_panel.set_glossary(glossary)
+        self._mic_panel.set_engine_profile(settings.engine_profile)
         if apply_formatting:
             self._apply_formatting_changed(settings.formatting, warnings[0] if warnings else None)
         elif warnings:
@@ -211,6 +213,16 @@ class StudioMainWindow(QtWidgets.QMainWindow):
 
     def _on_glossary_changed(self, glossary: list[GlossaryEntry]) -> None:
         self._preset_panel.set_glossary(glossary)
+        self._reload_controller()
+
+    def _on_engine_profile_changed(self, profile: EngineProfile) -> None:
+        try:
+            settings, _, _, _ = self._store.load_all()
+            if settings.engine_profile != profile:
+                self._store.save_settings(settings.model_copy(update={"engine_profile": profile}))
+        except DomainError as exc:
+            self._header.show_banner(exc.user_message, AlertLevel.WARNING.value)
+            return
         self._reload_controller()
 
     def _on_alert_dismissed(self) -> None:

@@ -2,10 +2,10 @@
 
 import math
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QWidget
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QProgressBar, QWidget
 
-from src.domain.enums import PauseReason, SessionState
+from src.domain.enums import EngineProfile, PauseReason, SessionState
 from src.ui.theme import init_panel, make_button
 
 _MIC_BAR_MAX = 100
@@ -57,14 +57,16 @@ def _clamp_rms_pct(rms: float) -> int:
 
 
 class LiveMicPanel(QFrame):
-    """Session lifecycle controls and real-time microphone RMS meter."""
+    """Session lifecycle controls, offline speech profile selector, and real-time mic RMS meter."""
 
     start_clicked = Signal()
     pause_clicked = Signal()
     stop_clicked = Signal()
+    engine_profile_changed = Signal(object)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._syncing_profile = False
         layout = init_panel(self, "1. Live Microphone Dictation", "Direct MS Word typing")
 
         btn_row = QHBoxLayout()
@@ -80,25 +82,64 @@ class LiveMicPanel(QFrame):
         btn_row.addStretch(1)
         layout.addLayout(btn_row)
 
-        meter_row = QHBoxLayout()
-        self.mic_level_label = QLabel("0%")
-        self.mic_level_label.setObjectName("muted_note")
-        meter_row.addWidget(QLabel("Audio Input Level"))
-        meter_row.addStretch(1)
-        meter_row.addWidget(self.mic_level_label)
-        layout.addLayout(meter_row)
+        profile_row, self.engine_profile_combo = self._build_profile_row()
+        layout.addLayout(profile_row)
 
-        self.mic_bar = QProgressBar()
-        self.mic_bar.setObjectName("mic_level_bar")
-        self.mic_bar.setRange(0, _MIC_BAR_MAX)
-        self.mic_bar.setValue(0)
-        self.mic_bar.setTextVisible(False)
+        meter_row, self.mic_level_label, self.mic_bar = self._build_meter_widgets()
+        layout.addLayout(meter_row)
         layout.addWidget(self.mic_bar)
 
         note = QLabel("RAM-only phrase buffer · No built-in transcript editor")
         note.setObjectName("muted_note")
         layout.addWidget(note)
+        self.set_engine_profile(EngineProfile.BALANCED)
         self.set_session_state(SessionState.IDLE)
+
+    def _build_profile_row(self) -> tuple[QHBoxLayout, QComboBox]:
+        row = QHBoxLayout()
+        combo = QComboBox()
+        combo.setObjectName("engine_profile_combo")
+        combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        combo.addItem("Fast · Live CPU (~1.3s)", EngineProfile.FAST_LOW_RAM.value)
+        combo.addItem("Balanced · Accurate (~5.5s)", EngineProfile.BALANCED.value)
+        combo.currentIndexChanged.connect(self._on_profile_selected)
+        row.addWidget(QLabel("Speech Engine"))
+        row.addWidget(combo, 1)
+        return row, combo
+
+    @staticmethod
+    def _build_meter_widgets() -> tuple[QHBoxLayout, QLabel, QProgressBar]:
+        row = QHBoxLayout()
+        level_label = QLabel("0%")
+        level_label.setObjectName("muted_note")
+        row.addWidget(QLabel("Audio Input Level"))
+        row.addStretch(1)
+        row.addWidget(level_label)
+
+        bar = QProgressBar()
+        bar.setObjectName("mic_level_bar")
+        bar.setRange(0, _MIC_BAR_MAX)
+        bar.setValue(0)
+        bar.setTextVisible(False)
+        return row, level_label, bar
+
+    def set_engine_profile(self, profile: EngineProfile) -> None:
+        """Sync the offline speech engine dropdown without emitting change signals."""
+        idx = self.engine_profile_combo.findData(profile.value)
+        if idx < 0:
+            return
+        self._syncing_profile = True
+        try:
+            self.engine_profile_combo.setCurrentIndex(idx)
+        finally:
+            self._syncing_profile = False
+
+    def _on_profile_selected(self) -> None:
+        if self._syncing_profile:
+            return
+        raw = self.engine_profile_combo.currentData()
+        if isinstance(raw, str):
+            self.engine_profile_changed.emit(EngineProfile(raw))
 
     def set_session_state(self, state: SessionState) -> None:
         """Update lifecycle button labels and enabled states."""
@@ -106,6 +147,7 @@ class LiveMicPanel(QFrame):
         self.start_btn.setEnabled(state is not SessionState.LISTENING)
         self.pause_btn.setEnabled(state is SessionState.LISTENING)
         self.stop_btn.setEnabled(state in (SessionState.LISTENING, SessionState.PAUSED))
+        self.engine_profile_combo.setEnabled(state is not SessionState.LISTENING)
         if state is not SessionState.LISTENING:
             self.set_mic_level(0.0)
 
