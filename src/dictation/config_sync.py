@@ -47,16 +47,16 @@ class ConfigFormattingSync:
     def reload(self, state: SessionState) -> list[str]:
         """Load settings, presets, and glossary from store and refresh ASR/NLP."""
         settings, presets, glossary, warnings = self._store.load_all()
-        desired = (settings.engine_profile, settings.cpu_threads)
-        if self._loaded_profile != desired:
-            self._asr.load_profile(*desired)
-            self._loaded_profile = desired
-        self._asr.update_bias(glossary)
-        self._nlp.set_glossary(glossary)
         with self._lock:
             self._settings, self._presets = settings, list(presets)
             if state == SessionState.IDLE:
                 self._formatting = settings.formatting
+        self._nlp.set_glossary(glossary)
+        self._asr.update_bias(glossary)
+        desired = (settings.engine_profile, settings.cpu_threads)
+        if self._loaded_profile != desired:
+            self._asr.load_profile(*desired)
+            self._loaded_profile = desired
         log_event(logging.INFO, "config_reloaded", presets=len(presets), glossary=len(glossary))
         return warnings
 
@@ -72,7 +72,7 @@ class ConfigFormattingSync:
         self,
         preset_id: str,
         word: WordTargetPort,
-        state: SessionState,
+        on_alert: Callable[[SafetyAlert], None],
         on_error: Callable[[DomainError], None],
     ) -> None:
         """Apply a layout preset forward in Word and update active Studio formatting."""
@@ -82,7 +82,7 @@ class ConfigFormattingSync:
                 code="preset_not_found",
                 message=f"Layout preset '{preset_id}' was not found.",
             )
-            self._view.on_session_state(state, alert)
+            on_alert(alert)
             return
         try:
             word.set_whitelisted_hwnds(self._view.get_whitelisted_hwnds())
@@ -93,7 +93,7 @@ class ConfigFormattingSync:
         self._persist_formatting(
             applied_fmt,
             preset_id=preset_id,
-            on_save_error=lambda exc: self._view.on_session_state(state, alert_for_error(exc)),
+            on_save_error=lambda exc: on_alert(alert_for_error(exc)),
         )
         self._view.on_formatting_changed(applied_fmt, warning="; ".join(warnings) or None)
         log_event(logging.INFO, "preset_applied", preset_id=preset_id, warning_count=len(warnings))

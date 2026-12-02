@@ -49,6 +49,51 @@ def _pause_reason_to_error(reason: PauseReason) -> WordFocusError:
     return err_cls(msg)
 
 
+def _check_snapshot_guard(
+    snapshot: WordWindowSnapshot, locked_hwnd: int | None, locked_doc_id: str | None
+) -> PauseReason | None:
+    if snapshot.is_protected_view or snapshot.is_read_only:
+        return PauseReason.WORD_READ_ONLY
+    if snapshot.hwnd != locked_hwnd or snapshot.doc_id != locked_doc_id:
+        return PauseReason.SECONDARY_WORD_WINDOW
+    if snapshot.sel_start != snapshot.sel_end:
+        return PauseReason.WORD_SELECTION_ACTIVE
+    return None
+
+
+def _is_last_ref_intact(
+    com: WordComClient, ref: LastInsertionRef | None, snapshot: WordWindowSnapshot
+) -> bool:
+    if ref is None or snapshot.doc_id != ref.doc_id:
+        return False
+    if snapshot.sel_start != ref.end_pos or snapshot.sel_end != ref.end_pos:
+        return False
+    try:
+        return com.read_range_text(ref.start_pos, ref.end_pos) == ref.expected_text
+    except WordFocusError:
+        return False
+
+
+def _build_insertion_ref(
+    doc_id: str,
+    prev_ref: LastInsertionRef | None,
+    bounds: tuple[int, int],
+    inserted_text: str,
+    *,
+    attach: bool,
+) -> LastInsertionRef:
+    ins_start, cur_end = bounds
+    if attach and prev_ref is not None:
+        return LastInsertionRef(
+            doc_id=doc_id,
+            start_pos=prev_ref.start_pos,
+            end_pos=cur_end,
+            expected_text=prev_ref.expected_text + inserted_text,
+            has_trailing_toolbar=True,
+        )
+    return LastInsertionRef(doc_id, ins_start, cur_end, inserted_text, False)
+
+
 class WordComBridge:
     """WordTargetPort implementation enforcing focus guard, fonts, presets, and Undo."""
 
@@ -89,15 +134,8 @@ class WordComBridge:
         return snapshot.doc_id
 
     def check_guard(self) -> PauseReason | None:
-        if self._locked_hwnd is None or self._locked_doc_id is None:
-            return PauseReason.WORD_CLOSED
-        win_reason = self._guard.check(self._locked_hwnd, self._locked_pid, self._whitelisted_hwnds)
-        if win_reason is not None:
-            return win_reason
-        snapshot = self._safe_snapshot()
-        if isinstance(snapshot, PauseReason):
-            return snapshot
-        return self._check_snapshot_guard(snapshot)
+        reason, _ = self._check_guard_with_snapshot()
+        return reason
 
     def insert_spans(
         self, spans: Sequence[TextSpan], fmt: FormattingState, *, attach_to_last: bool
@@ -143,12 +181,13 @@ class WordComBridge:
     def undo_last_insertion(self) -> bool:
         if self._last_ref is None:
             return False
-        reason = self.check_guard()
+        reason, snapshot = self._check_guard_with_snapshot()
         if reason is not None and reason != PauseReason.WORD_SELECTION_ACTIVE:
             raise _pause_reason_to_error(reason)
-        snapshot = self._require_snapshot()
+        if snapshot is None:
+            snapshot = self._require_snapshot()
         ref = self._last_ref
-        if not self._is_last_ref_intact(snapshot):
+        if not _is_last_ref_intact(self._com, ref, snapshot):
             self._last_ref = None
             raise UndoConflictError("Manual edits or cursor movement detected. Use Word Ctrl+Z.")
         self._com.delete_range(ref.start_pos, ref.end_pos)
@@ -178,17 +217,31 @@ class WordComBridge:
     def _prepare_insertion(
         self, fmt: FormattingState, *, attach_to_last: bool
     ) -> tuple[WordWindowSnapshot, FormattingState, bool]:
-        reason = self.check_guard()
+        reason, snapshot = self._check_guard_with_snapshot()
         if reason is not None:
             raise _pause_reason_to_error(reason)
-        snapshot = self._require_snapshot()
+        if snapshot is None:
+            snapshot = self._require_snapshot()
         resolved_fmt, _ = resolve_formatting(
             fmt, self._installed_ml_fonts, self._installed_en_fonts
         )
-        attach = attach_to_last and self._is_last_ref_intact(snapshot)
+        attach = attach_to_last and _is_last_ref_intact(self._com, self._last_ref, snapshot)
         if attach_to_last and not attach:
             self._last_ref = None
         return snapshot, resolved_fmt, attach
+
+    def _check_guard_with_snapshot(
+        self,
+    ) -> tuple[PauseReason | None, WordWindowSnapshot | None]:
+        if self._locked_hwnd is None or self._locked_doc_id is None:
+            return PauseReason.WORD_CLOSED, None
+        win_reason = self._guard.check(self._locked_hwnd, self._locked_pid, self._whitelisted_hwnds)
+        if win_reason is not None:
+            return win_reason, None
+        snapshot = self._safe_snapshot()
+        if isinstance(snapshot, PauseReason):
+            return snapshot, None
+        return _check_snapshot_guard(snapshot, self._locked_hwnd, self._locked_doc_id), snapshot
 
     def _safe_snapshot(self) -> WordWindowSnapshot | PauseReason:
         try:
@@ -199,46 +252,19 @@ class WordComBridge:
             return PauseReason.WORD_CLOSED
         return PauseReason.WORD_CLOSED if snap is None else snap
 
-    def _check_snapshot_guard(self, snapshot: WordWindowSnapshot) -> PauseReason | None:
-        if snapshot.is_protected_view or snapshot.is_read_only:
-            return PauseReason.WORD_READ_ONLY
-        if snapshot.hwnd != self._locked_hwnd or snapshot.doc_id != self._locked_doc_id:
-            return PauseReason.SECONDARY_WORD_WINDOW
-        if snapshot.sel_start != snapshot.sel_end:
-            return PauseReason.WORD_SELECTION_ACTIVE
-        return None
-
     def _require_snapshot(self) -> WordWindowSnapshot:
         snap = self._com.get_snapshot()
         if snap is None:
             raise WordFocusError("No open Microsoft Word document found.")
         return snap
 
-    def _is_last_ref_intact(self, snapshot: WordWindowSnapshot) -> bool:
-        ref = self._last_ref
-        if ref is None or snapshot.doc_id != ref.doc_id:
-            return False
-        if snapshot.sel_start != ref.end_pos or snapshot.sel_end != ref.end_pos:
-            return False
-        try:
-            return self._com.read_range_text(ref.start_pos, ref.end_pos) == ref.expected_text
-        except WordFocusError:
-            return False
-
     def _record_ref(
         self, ins_start: int, cur_end: int, inserted_text: str, *, attach: bool
     ) -> LastInsertionRef:
         doc_id = self._locked_doc_id or "unknown-doc"
-        if attach and self._last_ref is not None:
-            self._last_ref = LastInsertionRef(
-                doc_id=doc_id,
-                start_pos=self._last_ref.start_pos,
-                end_pos=cur_end,
-                expected_text=self._last_ref.expected_text + inserted_text,
-                has_trailing_toolbar=True,
-            )
-        else:
-            self._last_ref = LastInsertionRef(doc_id, ins_start, cur_end, inserted_text, False)
+        self._last_ref = _build_insertion_ref(
+            doc_id, self._last_ref, (ins_start, cur_end), inserted_text, attach=attach
+        )
         return self._last_ref
 
     def _insert_symbol_command(

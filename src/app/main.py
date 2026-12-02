@@ -1,6 +1,5 @@
 """Studio desktop entry point wiring AppEnvSettings, QApplication, and AppContainer."""
 
-import importlib
 import json
 import logging
 import os
@@ -165,22 +164,12 @@ def _configure_logging(env: AppEnvSettings) -> None:
     )
 
 
-def _load_studio_window_cls() -> (
-    Callable[[DictationControllerPort, ConfigStorePort], "QMainWindow"] | None
-):
-    from PySide6.QtWidgets import QMainWindow  # noqa: PLC0415
+def _load_studio_window_cls() -> Callable[
+    [DictationControllerPort, ConfigStorePort], "QMainWindow"
+]:
+    from src.ui.studio_window import StudioMainWindow  # noqa: PLC0415
 
-    try:
-        module = importlib.import_module("src.ui.studio_window")
-    except ModuleNotFoundError:
-        return None
-    window_cls = getattr(module, "StudioMainWindow", None)
-    if isinstance(window_cls, type) and issubclass(window_cls, QMainWindow):
-        return cast(
-            Callable[[DictationControllerPort, ConfigStorePort], QMainWindow],
-            window_cls,
-        )
-    return None
+    return StudioMainWindow
 
 
 def _configure_high_dpi_and_app() -> object:
@@ -219,15 +208,10 @@ def main() -> int:
     env = AppEnvSettings()
     _configure_logging(env)
 
-    window_cls = _load_studio_window_cls()
-    if window_cls is None:
-        _LOGGER.warning("status=ui_unavailable reason=studio_window_not_found")
-        return 0
-
     from PySide6.QtWidgets import QApplication  # noqa: PLC0415
 
     app = cast(QApplication, _configure_high_dpi_and_app())
-    container = _build_main_container(env, window_cls)
+    container = _build_main_container(env, _load_studio_window_cls())
     app.aboutToQuit.connect(container.shutdown)
     try:
         if container.window is not None:

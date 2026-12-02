@@ -345,13 +345,4 @@ def test_app_bootstrap_store_controller_and_main(
     assert app is not None
     monkeypatch.setattr(app, "exec", lambda: 0)
     assert app_main.main() == 0
-
-    monkeypatch.setattr(
-        app_main.importlib,
-        "import_module",
-        lambda _name: (_ for _ in ()).throw(ModuleNotFoundError("missing")),
-    )
-    assert app_main.main() == 0
-
-    monkeypatch.setattr(app_main.importlib, "import_module", lambda _name: SimpleNamespace())
-    assert app_main._load_studio_window_cls() is None
+    assert app_main._load_studio_window_cls() is StudioMainWindow

@@ -10,6 +10,7 @@
 | D-05 | 2026-11-29 | MS Word integration | `pywin32` (`312` COM `Font.NameBi`/`SizeBi`) + `ctypes` focus guard | Direct Word typing, modal/Read-Only safety, clipboard untouched · swap `WordTargetPort` (~2 days) | `comtypes`, clipboard paste | plan |
 | D-06 | 2026-11-29 | Windows app packaging | `PyInstaller --onedir --noconsole` (`6.19.0`) + local model folder | Fast app folder launch with local offline models · change build script only (~0.5 day) | `Nuitka --standalone` | plan |
 | D-07 | 2026-11-29 | Runtime & toolkit | Python `3.13.2` + `uv` · `pydantic` (`2.14.4`), `numpy` (`2.5.5`), `av` (`19.0.1`) · `ruff`/`mypy`/`import-linter`/`radon`/`pytest`/`detect-secrets` | Verified `cp313` wheels, strict corruption/type/layer checks · dev-only or config change (~15 min–0.5 day) | Python `3.12` + `pip`, `flake8` | plan |
+| D-08 | 2026-12-02 | Handover known-minor waiver (`_Bootstrap*` & single-instance mutex) | Waived by the owner (`_Bootstrap*` UI shell test stubs kept in `src/app/main.py:36-149`; single-instance mutex deferred) | Keeps isolated UI shell smoke tests runnable cleanly and allows multiple Studio windows unless closed manually · extract stubs & add Windows mutex (~10 min) | Refactor `tests/ui/test_studio_shell.py` + add Win32 mutex | handover |
 
 ## Tier 2 — decided by agents (overrule any time)
 | ID | Date | Decision | Chosen | Agent | Task |

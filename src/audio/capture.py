@@ -110,7 +110,9 @@ class SoundDeviceAudioSource:
 
     def check_device_alive(self) -> bool:
         """Verify that the active microphone is still present in PortAudio."""
-        return check_device_present(self._sd, self._device_index, self._active_device_name)
+        with self._lock:
+            active_device_name = self._active_device_name
+        return check_device_present(self._sd, self._device_index, active_device_name)
 
     def _start_stream_and_monitor(self, stream: InputStreamHandle) -> None:
         try:
@@ -118,6 +120,7 @@ class SoundDeviceAudioSource:
         except Exception as exc:
             with self._lock:
                 self._active = False
+                self._active_device_name = None
                 self._pending_disconnect_reason = None
                 self._stop_event.set()
                 self._wake_event.set()
@@ -138,6 +141,7 @@ class SoundDeviceAudioSource:
     def _teardown_stream(self) -> None:
         with self._lock:
             self._active = False
+            self._active_device_name = None
             self._pending_disconnect_reason = None
             self._stop_event.set()
             self._wake_event.set()

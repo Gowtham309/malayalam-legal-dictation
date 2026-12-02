@@ -158,11 +158,13 @@ class VadSegmenter:
             self._clear_active_state()
             self._pre_roll.clear()
             self._silence_ms = 0
+            self._vad_model.reset()
             return None
         frames = self._active_frames[: self._last_speech_idx + 1]
         self._clear_active_state()
         self._pre_roll.clear()
         self._silence_ms = 0
+        self._vad_model.reset()
         return self._build_chunk(frames, is_pause_isolated=False, is_forced_split=False)
 
     def _handle_silence_frame(
@@ -203,6 +205,12 @@ class VadSegmenter:
             return self._emit_silence_ended(speech_span_ms)
         return None
 
+    def _seed_pre_roll(self, trailing: list[NDArray[np.float32]], silence_ms: int) -> None:
+        self._pre_roll.clear()
+        for silent_frame in trailing[-self._pre_roll_max_frames :]:
+            self._pre_roll.append(silent_frame)
+        self._silence_ms = silence_ms
+
     def _emit_silence_ended(self, speech_span_ms: int) -> AudioChunk:
         is_isolated = (
             self._pre_speech_silence_ms >= PAUSE_ISOLATION_PRE_MS
@@ -211,21 +219,18 @@ class VadSegmenter:
         )
         speech_frames = self._active_frames[: self._last_speech_idx + 1]
         trailing = self._active_frames[self._last_speech_idx + 1 :]
-        self._pre_roll.clear()
-        for silent_frame in trailing[-self._pre_roll_max_frames :]:
-            self._pre_roll.append(silent_frame)
-        self._silence_ms = self._post_silence_ms
+        self._seed_pre_roll(trailing, self._post_silence_ms)
         self._clear_active_state()
         return self._build_chunk(
             speech_frames, is_pause_isolated=is_isolated, is_forced_split=False
         )
 
     def _emit_soft_split(self) -> AudioChunk:
-        frames = list(self._active_frames)
-        self._pre_roll.clear()
-        self._silence_ms = self._frame_ms
+        speech_frames = self._active_frames[: self._last_speech_idx + 1]
+        trailing = self._active_frames[self._last_speech_idx + 1 :]
+        self._seed_pre_roll(trailing, self._post_silence_ms)
         self._clear_active_state()
-        return self._build_chunk(frames, is_pause_isolated=False, is_forced_split=False)
+        return self._build_chunk(speech_frames, is_pause_isolated=False, is_forced_split=False)
 
     def _emit_hard_split(self) -> AudioChunk:
         candidates = [
@@ -241,15 +246,21 @@ class VadSegmenter:
         emit_frames = self._active_frames[: split_idx + 1]
         rem_frames = self._active_frames[split_idx + 1 :]
         rem_rms = self._active_rms[split_idx + 1 :]
+        last_speech_idx = self._last_speech_idx
+        post_silence_ms = self._post_silence_ms
 
-        self._pre_roll.clear()
-        self._silence_ms = 0
         self._clear_active_state()
-        if rem_frames:
+        if rem_frames and last_speech_idx > split_idx:
+            self._seed_pre_roll([], 0)
             self._in_speech = True
             self._active_frames = rem_frames
             self._active_rms = rem_rms
-            self._last_speech_idx = len(rem_frames) - 1
+            self._last_speech_idx = last_speech_idx - (split_idx + 1)
+            self._post_silence_ms = post_silence_ms
+        elif rem_frames:
+            self._seed_pre_roll(rem_frames, len(rem_frames) * self._frame_ms)
+        else:
+            self._seed_pre_roll(emit_frames[last_speech_idx + 1 :], post_silence_ms)
         return self._build_chunk(emit_frames, is_pause_isolated=False, is_forced_split=True)
 
     def _clear_active_state(self) -> None:

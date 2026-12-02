@@ -122,11 +122,13 @@ class PyWin32WordComClient:
             )
 
     def _try_protected_view_snapshot(self, app: Any) -> WordWindowSnapshot | None:
+        if int(app.ProtectedViewWindows.Count) <= 0:
+            return None
         try:
-            if int(app.ProtectedViewWindows.Count) <= 0:
-                return None
             pv_win = app.ActiveProtectedViewWindow
-        except (pywintypes.com_error, pythoncom.com_error):
+        except (pywintypes.com_error, pythoncom.com_error) as exc:
+            if _extract_hresult(exc) in MODAL_HRESULTS:
+                raise
             pv_win = app.ProtectedViewWindows(1) if int(app.Documents.Count) == 0 else None
         if pv_win is None:
             return None

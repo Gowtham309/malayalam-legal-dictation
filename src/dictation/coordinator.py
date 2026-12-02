@@ -43,6 +43,14 @@ def _config_warning_alert(warnings: list[str]) -> SafetyAlert | None:
     )
 
 
+def _safe_stop_and_flush(audio: AudioSourcePort) -> AudioChunk | None:
+    try:
+        return audio.stop_and_flush()
+    except DomainError as exc:
+        log_event(logging.WARNING, "audio_flush_error", error_code=exc.code)
+        return None
+
+
 class DictationCoordinator:
     """Session state machine, Word guard polling, and controller actions."""
 
@@ -136,7 +144,9 @@ class DictationCoordinator:
             if prev_state == SessionState.STOPPED:
                 return
             self._state = SessionState.STOPPED
-        flushed = self._safe_stop_and_flush() if prev_state == SessionState.LISTENING else None
+        flushed = (
+            _safe_stop_and_flush(self._audio) if prev_state == SessionState.LISTENING else None
+        )
         self._pipeline.drain(flushed)
         self._audio.discard_buffers()
         self._word.clear_undo_ref()
@@ -191,14 +201,9 @@ class DictationCoordinator:
 
     def apply_preset(self, preset_id: str) -> None:
         """Apply a layout preset forward in Word and update active Studio formatting."""
-        self._config.apply_preset(preset_id, self._word, self.state, self._handle_action_error)
-
-    def _safe_stop_and_flush(self) -> AudioChunk | None:
-        try:
-            return self._audio.stop_and_flush()
-        except DomainError as exc:
-            log_event(logging.WARNING, "audio_flush_error", error_code=exc.code)
-            return None
+        self._config.apply_preset(
+            preset_id, self._word, self._emit_state_alert, self._handle_action_error
+        )
 
     def _pause_with_reason(self, reason: PauseReason, alert: SafetyAlert) -> None:
         with self._lock:
@@ -207,9 +212,9 @@ class DictationCoordinator:
             if should_pause:
                 self._state = SessionState.PAUSED
         if not should_pause:
-            self._view.on_session_state(prev_state, alert)
+            log_event(logging.DEBUG, "pause_ignored", state=prev_state.value, reason=reason.value)
             return
-        flushed = self._safe_stop_and_flush()
+        flushed = _safe_stop_and_flush(self._audio)
         if reason in UNSAFE_WORD_PAUSE_REASONS:
             if self._pipeline.clear():
                 self._view.on_cpu_lag(False, 0, 0)

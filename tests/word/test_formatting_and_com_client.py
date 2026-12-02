@@ -38,6 +38,7 @@ _TWO_WARNINGS = 2
 _JUSTIFY_ALIGN_CODE = 3
 _OTHER_HWND = 4444
 _PV_HWND = 5555
+_NON_MODAL_COM_ERROR = -2147352567
 
 
 def test_resolve_formatting_exact_case_insensitive_and_fallbacks() -> None:
@@ -272,11 +273,15 @@ def test_pywin32_client_snapshots_errors_and_protected_view(
     app.ProtectedViewWindows = _FakeCollection([pv_win])
 
     class _BadPvApp(_FakeWordApp):
+        def __init__(self, hresult: int) -> None:
+            super().__init__(doc=None)
+            self._pv_hresult = hresult
+
         @property
         def ActiveProtectedViewWindow(self) -> object:  # noqa: N802
-            raise pywintypes.com_error(RPC_E_CALL_REJECTED, "No active PV", None, None)
+            raise pywintypes.com_error(self._pv_hresult, "PV error", None, None)
 
-    bad_pv_app = _BadPvApp(doc=None)
+    bad_pv_app = _BadPvApp(_NON_MODAL_COM_ERROR)
     bad_pv_app.ProtectedViewWindows = _FakeCollection([pv_win])
     monkeypatch.setattr(win32com.client, "GetActiveObject", lambda _p: bad_pv_app)
     pv_snap = client.get_snapshot()
@@ -284,6 +289,12 @@ def test_pywin32_client_snapshots_errors_and_protected_view(
     assert pv_snap.is_protected_view is True
     assert pv_snap.is_read_only is True
     assert "eCourts_Judgment.docx" in pv_snap.doc_id
+
+    modal_pv_app = _BadPvApp(RPC_E_CALL_REJECTED)
+    modal_pv_app.ProtectedViewWindows = _FakeCollection([pv_win])
+    monkeypatch.setattr(win32com.client, "GetActiveObject", lambda _p: modal_pv_app)
+    with pytest.raises(WordDialogError):
+        client.get_snapshot()
 
     empty_app = _FakeWordApp(doc=None)
     monkeypatch.setattr(win32com.client, "GetActiveObject", lambda _p: empty_app)

@@ -46,8 +46,10 @@ def _collect_whitelisted_hwnds(main_window: QtWidgets.QWidget) -> list[int]:
 
 
 def _is_watched_widget(watched: QObject) -> bool:
-    return isinstance(watched, QtWidgets.QWidget) and (
-        watched.isWindow() or watched.windowType() in _POPUP_TYPES
+    return (
+        isinstance(watched, QtWidgets.QWidget)
+        and shiboken6.isValid(watched)
+        and (watched.isWindow() or watched.windowType() in _POPUP_TYPES)
     )
 
 

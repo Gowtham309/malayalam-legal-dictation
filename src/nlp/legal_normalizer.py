@@ -7,6 +7,7 @@ from collections.abc import Sequence
 _INDIAN_THOUSANDS_WIDTH = 3
 _INDIAN_GROUP_WIDTH = 2
 _MIN_SUFFIX_TOKENS = 2
+_MIN_CHAIN_PARTS = 3
 _TEN = 10
 _TWENTY = 20
 _HUNDRED = 100.0
@@ -32,20 +33,13 @@ _SCALES: dict[str, int] = {
     "crores": 10_000_000,
 }
 
-_DENOM_SPECS = (
-    ("half", "halves", "2"),
-    ("third", "thirds", "3"),
-    ("fourth", "fourths", "4"),
-    ("quarter", "quarters", "4"),
-    ("fifth", "fifths", "5"),
-    ("sixth", "sixths", "6"),
-    ("seventh", "sevenths", "7"),
-    ("eighth", "eighths", "8"),
-    ("ninth", "ninths", "9"),
-    ("tenth", "tenths", "10"),
-)
+_DENOM_BASES = ("third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
 _FRACTION_DENOMS: dict[str, str] = {
-    word: denom for singular, plural, denom in _DENOM_SPECS for word in (singular, plural)
+    "half": "2",
+    "halves": "2",
+    "quarter": "4",
+    "quarters": "4",
+    **{w: str(i) for i, base in enumerate(_DENOM_BASES, 3) for w in (base, f"{base}s")},
 }
 
 _ONES_ALT = "|".join(_ONES)
@@ -68,7 +62,7 @@ _FRACTION_RE = re.compile(rf"(?i)\b({_FRAC_NUM})[\s-]+({_FRAC_DENOM_ALT})\b")
 
 _DIGIT_WORD_ALT = "|".join(_DIGIT_WORDS)
 _DECIMAL_RE = re.compile(
-    rf"(?i)\b({_NUM_WORD_BASE}(?:\s+{_NUM_WORD_BASE})*|\d+)\s+point\s+"
+    rf"(?i)\b({_NUM_WORD_BASE}(?:(?:\s+and)?\s+{_NUM_WORD_BASE})*|\d+)\s+point\s+"
     rf"((?:{_DIGIT_WORD_ALT}|\d+)(?:\s+(?:{_DIGIT_WORD_ALT}|\d+))*)\b"
 )
 _LAND_UNIT_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*(cents?|Ares|ares|acres?|hectares?)\b")
@@ -80,19 +74,26 @@ _CHAIN_RE = re.compile(rf"(?i)\b({_CODE_SEG}(?:{_CONNECTOR}{_CODE_SEG})+)\b")
 _CODE_SEG_RE = re.compile(_CODE_SEG, re.IGNORECASE)
 _CONNECTOR_RE = re.compile(_CONNECTOR, re.IGNORECASE)
 
-_AS_PREFIX = r"(?:A\.\s*S\.?|A\s+S\.?|A\.?\s*S\.|(?-i:AS)|AS(?=\s+No\.?\b))"
+
+def _two_letter_prefix(first: str, second: str) -> str:
+    return (
+        rf"(?:{first}\.\s*{second}\.?|{first}\s+{second}\.?|"
+        rf"{first}\.?\s*{second}\.|(?-i:{first}{second})|{first}{second}(?=\s+No\.?\b))"
+    )
+
+
 _CITATION_MAP: tuple[tuple[str, str], ...] = (
     (r"W\.?\s*P\.?\s*\(?\s*C\s*\)?", "W.P.(C)"),
     (r"Crl\.?\s*M\.?\s*C\.?", "Crl.M.C."),
     (r"Crl\.?\s*A\.?", "Crl.A."),
     (r"R\.?\s*S\.?\s*A\.?", "R.S.A."),
-    (r"O\.?\s*S\.?", "O.S."),
-    (r"I\.?\s*A\.?", "I.A."),
-    (r"C\.?\s*C\.?", "C.C."),
-    (r"C\.?\s*S\.?", "C.S."),
-    (r"O\.?\s*P\.?", "O.P."),
-    (_AS_PREFIX, "A.S."),
-    (r"M\.?\s*C\.?", "M.C."),
+    (_two_letter_prefix("O", "S"), "O.S."),
+    (_two_letter_prefix("I", "A"), "I.A."),
+    (_two_letter_prefix("C", "C"), "C.C."),
+    (_two_letter_prefix("C", "S"), "C.S."),
+    (_two_letter_prefix("O", "P"), "O.P."),
+    (_two_letter_prefix("A", "S"), "A.S."),
+    (_two_letter_prefix("M", "C"), "M.C."),
 )
 _CITATION_PATTERNS = tuple(
     (
@@ -244,6 +245,8 @@ def _normalize_slash_hyphen(text: str) -> str:
                 conn = conn_match.group(0).strip().casefold()
                 out.append("/" if conn in {"slash", "/"} else "-")
                 pos = conn_match.end()
+        if len(out) < _MIN_CHAIN_PARTS:
+            return match.group(0)
         return "".join(out)
 
     return _CHAIN_RE.sub(_replace, text)
@@ -287,8 +290,8 @@ def _normalize_citations_and_sections(text: str) -> str:
 def normalize_legal_text(text: str) -> str:
     """Normalize legal text to Unicode NFC and format numbers, units, INR, and citations."""
     normalized = unicodedata.normalize("NFC", text)
-    normalized = _normalize_currency(normalized)
     normalized = _normalize_fractions(normalized)
     normalized = _normalize_decimals(normalized)
+    normalized = _normalize_currency(normalized)
     normalized = _normalize_slash_hyphen(normalized)
     return _normalize_citations_and_sections(normalized)

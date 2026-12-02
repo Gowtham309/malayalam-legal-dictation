@@ -95,6 +95,7 @@ class WordComWorker(QObject):
             self.shutdown()
             raise errors.WordFocusError("Timed out starting Microsoft Word COM worker.")
         if self._thread.init_error is not None:
+            self.shutdown()
             self._thread.wait(_THREAD_STOP_TIMEOUT_MS)
             raise errors.WordFocusError(
                 "Failed to initialize Microsoft Word COM thread."

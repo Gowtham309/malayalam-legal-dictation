@@ -63,7 +63,14 @@ def _fetch_spec(
 
     target_dir.mkdir(parents=True, exist_ok=True)
     _emit(f"  downloading {spec.model_id} into {target_dir} ...")
-    download_model(spec.model_id, output_dir=str(target_dir), local_files_only=False)
+    try:
+        download_model(spec.model_id, output_dir=str(target_dir), local_files_only=False)
+    except Exception as exc:
+        sys.stderr.write(
+            f"ERROR: failed to download '{spec.model_id}' for '{spec.profile.value}': "
+            f"{type(exc).__name__}: {exc}\n"
+        )
+        return False
     remaining = find_missing_model_files(target_dir)
     if remaining:
         sys.stderr.write(
@@ -87,7 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--profile",
-        choices=("all", EngineProfile.BALANCED.value, EngineProfile.FAST_LOW_RAM.value),
+        choices=("all", *(profile.value for profile in EngineProfile)),
         default="all",
         help="Which pinned engine profile(s) to fetch.",
     )

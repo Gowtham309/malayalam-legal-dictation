@@ -51,6 +51,29 @@ class _GuiThreadInfo(ctypes.Structure):
 _WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
 
+def _configure_user32(user32: Any) -> None:
+    """Attach explicit ctypes argtypes and restype to Win32 user32 functions."""
+    specs: tuple[tuple[str, list[Any], Any], ...] = (
+        ("IsWindow", [wintypes.HWND], wintypes.BOOL),
+        ("IsWindowEnabled", [wintypes.HWND], wintypes.BOOL),
+        ("IsWindowVisible", [wintypes.HWND], wintypes.BOOL),
+        ("GetForegroundWindow", [], wintypes.HWND),
+        (
+            "GetWindowThreadProcessId",
+            [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)],
+            wintypes.DWORD,
+        ),
+        ("GetClassNameW", [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
+        ("EnumWindows", [_WNDENUMPROC, wintypes.LPARAM], wintypes.BOOL),
+        ("GetGUIThreadInfo", [wintypes.DWORD, ctypes.POINTER(_GuiThreadInfo)], wintypes.BOOL),
+    )
+    for name, argtypes, restype in specs:
+        fn = getattr(user32, name, None)
+        if fn is not None and hasattr(fn, "argtypes"):
+            fn.argtypes = argtypes
+            fn.restype = restype
+
+
 class CtypesWin32Backend:
     """Live Windows user32 implementation of Win32Backend."""
 
@@ -59,6 +82,7 @@ class CtypesWin32Backend:
         if windll is None:
             raise RuntimeError("Win32 user32 APIs are only available on Windows")
         self._user32: Any = windll.user32
+        _configure_user32(self._user32)
 
     def is_window(self, hwnd: int) -> bool:
         return bool(self._user32.IsWindow(wintypes.HWND(hwnd)))
@@ -86,11 +110,12 @@ class CtypesWin32Backend:
 
         def _enum_proc(hwnd: int, _lparam: int) -> bool:
             nonlocal found
-            if not self._user32.IsWindowVisible(hwnd):
+            hwnd_int = int(hwnd or 0)
+            if not self._user32.IsWindowVisible(wintypes.HWND(hwnd_int)):
                 return True
             if (
-                self.get_window_pid(hwnd) == pid
-                and self.get_window_class(hwnd) == DIALOG_CLASS_NAME
+                self.get_window_pid(hwnd_int) == pid
+                and self.get_window_class(hwnd_int) == DIALOG_CLASS_NAME
             ):
                 found = True
                 return False

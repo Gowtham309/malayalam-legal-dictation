@@ -19,18 +19,33 @@ graph TD
     Store --> UI[PySide6 Studio UI]
 ```
 
-- **`src.domain`**: Core data models, enums, errors, and protocols (zero I/O).
-- **`src.ui`**: PySide6 Studio shell, non-pausing command toolbar (`WS_EX_NOACTIVATE`), formatting bar, and backup/preset/glossary management dialogs.
-- **`src.dictation`**: Session state machine, bounded RAM chunk queue, CPU-lag monitor, and thread worker coordinator.
-- **`src.audio`**: Live 16 kHz mono PCM capture, noise gating, silence pre-roll, and unplug detection (`SoundDeviceAudioSource`, `VadSegmenter`).
-- **`src.asr`**: Strictly offline `faster-whisper` (`ctranslate2` int8) speech recognition with pinned profiles and dynamic glossary hotwording.
-- **`src.nlp`**: Unicode NFC normalization, legal number/date formatting, script separation, pause-isolated command matching, and stem-safe longest-match glossary substitution.
-- **`src.word`**: COM automation bridge (`WordComBridge`) and robust window/focus/selection safety guard (`Win32FocusGuard`).
-- **`src.store`**: Atomic JSON persistence (`JsonConfigGlossaryStore`) with temp-file writing, `fsync`, schema versioning, crash recovery, and second-PC JSON Backup/Restore.
-- **`src.app`**: Composition root, QThreads, and application entrypoint.
-- **`src.dictation`**: Dictation session manager, coordinator, and event routing.
+- **`src/domain/`**: Core data models, enums, errors, and protocols (`src/domain/ports.py`) for audio, ASR, NLP, Word COM bridge, and store.
+- **`src/ui/`**: PySide6 Studio shell, non-pausing command toolbar (`WS_EX_NOACTIVATE`), formatting bar, and backup/preset/glossary management dialogs.
+- **`src/dictation/`**: Session state machine, bounded RAM chunk queue, CPU-lag monitor, and thread worker coordinator (`build_container` in `src/app/container.py`).
+- **`src/audio/`**: Live 16 kHz mono PCM capture, noise gating, silence pre-roll, and unplug detection (`SoundDeviceAudioSource`, `VadSegmenter`).
+- **`src/asr/`**: Strictly offline `faster-whisper` (`ctranslate2` int8) speech recognition with pinned profiles and dynamic glossary hotwording.
+- **`src/nlp/`**: Unicode NFC normalization, legal number/date formatting, script separation, pause-isolated command matching, and stem-safe longest-match glossary substitution.
+- **`src/word/`**: COM automation bridge (`WordComBridge`) and robust window/focus/selection safety guard (`Win32FocusGuard`).
+- **`src/store/`**: Atomic JSON persistence (`JsonConfigGlossaryStore`) with temp-file writing, `fsync`, schema versioning, crash recovery, and second-PC JSON Backup/Restore.
+- **`src/app/`**: Composition root (`src/app/container.py`), QThreads, and application entrypoint (`src/app/main.py`).
 
-*See [docs/HLD.md](docs/HLD.md), [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md), and [`docs/LLD.md`](docs/LLD.md) for full design and architecture notes.*
+*See [`docs/LLD.md`](docs/LLD.md), [`docs/HLD.md`](docs/HLD.md), [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), and [`docs/WALKTHROUGH.md`](docs/WALKTHROUGH.md) for full design and architecture notes.*
+
+---
+
+## Screenshots
+
+### Main Studio Interface
+![Main Studio Interface](docs/images/studio-main.png)
+
+### Glossary Management Dialog
+![Glossary Management Dialog](docs/images/glossary-dialog.png)
+
+### Backup & Restore Dialog
+![Backup & Restore Dialog](docs/images/backup-dialog.png)
+
+### Verification & Test Suite
+![Verification Suite](docs/images/check-suite.png)
 
 ---
 
@@ -40,7 +55,7 @@ graph TD
 - **Mixed Malayalam & English Legal Typing**: Automatically types mixed Unicode Malayalam (Unicode `U+0D00–U+0D7F`) and English legal terminology into an active Microsoft Word document.
 - **Pause-Isolated Commands & Formatting**: 11 pause-delimited punctuation and structure commands (comma, full stop, question mark, colon, semicolon, open bracket, close bracket, new line, new paragraph, numbered heading, body text) plus button-only undo.
 - **Legal Presets & Bilingual Glossary**: Built-in layout margins, fonts, line spacing, and editable Malayalam-English glossary with atomic JSON persistence.
-- **Second-PC Backup & Wiped-Device Behavior**: Manual Export/Import via **Backup / Restore...** (`legal-studio-backup.json` contains presets & custom glossary ONLY — zero dictated text/audio; supports `Update All Existing`, `Skip Conflicts`, and `Review Individually`). If wiped or reinstalled without backup, resets cleanly to built-in defaults with zero leaked data.
+- **Second-PC Backup & Wiped-Device Behavior**: Manual Export/Import via **Backup / Restore...** ("legal-studio-backup.json" contains presets & custom glossary ONLY — zero dictated text/audio; supports `Update All Existing`, `Skip Conflicts`, and `Review Individually`). If wiped or reinstalled without backup, resets cleanly to built-in defaults with zero leaked data.
 - **Focus Safety Guard**: Automatically halts dictation when user switches windows, focuses secondary Word documents, or interacts with modal dialogs or read-only states.
 
 ---
@@ -108,6 +123,13 @@ Run the verification suite (`ruff`, `mypy --strict`, `radon`, `import-linter`, `
 ```bash
 bash scripts/check.sh
 ```
+*(Note: On Windows, run via Git Bash with `QT_QPA_PLATFORM=offscreen` configured inside `scripts/check.sh`).*
+
+---
+
+## How to Extend
+
+See [`docs/WALKTHROUGH.md`](docs/WALKTHROUGH.md) for step-by-step developer guides on adding new commands, glossary terms, formatting presets, or extending ports (`src/domain/ports.py`) and composition wiring (`build_container` in `src/app/container.py`).
 
 ---
 
@@ -116,8 +138,7 @@ bash scripts/check.sh
 ```text
 ├── assets/defaults/         # Starter presets and bilingual legal glossary
 ├── docs/                    # Architecture notes and specifications
-├── packaging/               # PyInstaller spec configuration and build script (`build_exe.py`)
-├── scripts/                 # Model downloader (`fetch_models.py`), build script, and check scripts
+├── scripts/                 # Model downloader (`scripts/fetch_models.py`), build script (`scripts/build_exe.py`), and check scripts
 ├── src/                     # Source modules (app, audio, asr, dictation, domain, nlp, store, ui, word)
 ├── tests/                   # Unit and integration test suites
 ├── pyproject.toml           # Project dependencies and tool configurations
