@@ -10,9 +10,12 @@ from PySide6.QtWidgets import QAbstractButton, QLabel, QPushButton, QWidget
 from pytestqt.qtbot import QtBot
 
 from src.domain.constants import OFFLINE_BADGE_TEXT
-from src.domain.enums import AlertLevel, EngineProfile, PauseReason, SessionState
-from src.domain.models import SafetyAlert
-from src.ui.widgets.session_bar import SessionBar
+from src.domain.enums import AlertLevel, EngineProfile, PauseReason, SessionState, VoiceCommand
+from src.domain.errors import AudioError, MicUnavailableError
+from src.domain.models import AppSettings, FormattingState, SafetyAlert
+from src.ui.studio_window import StudioMainWindow
+from src.ui.widgets.session_bar import LiveMicPanel, SessionBar, SessionHeaderWidget
+from tests.fakes_studio import FakeConfigStore
 
 _FORBIDDEN_ONLINE_TERMS = ("online", "cloud", "login", "sign in", "api key", "internet")
 _MID_RMS = 0.42
@@ -236,3 +239,126 @@ def test_session_bar_engine_profile_selector_sync_and_lock(qtbot: QtBot) -> None
     assert not bar.engine_profile_combo.isEnabled()
     bar.on_session_state(SessionState.PAUSED)
     assert bar.engine_profile_combo.isEnabled()
+
+
+class _FakeMicController:
+    def __init__(self, store: FakeConfigStore, devices: list[str] | None = None) -> None:
+        self._store = store
+        self.devices: list[str] = ["Built-in Mic", "USB Headset"] if devices is None else devices
+        self.selected_calls: list[str | None] = []
+        self.list_error: AudioError | None = None
+        self.select_error: MicUnavailableError | AudioError | None = None
+
+    def start_or_resume(self) -> None: ...
+    def pause(self) -> None: ...
+    def stop(self) -> None: ...
+
+    def list_input_devices(self) -> list[str]:
+        if self.list_error is not None:
+            raise self.list_error
+        return list(self.devices)
+
+    def select_input_device(self, device_name: str | None) -> None:
+        self.selected_calls.append(device_name)
+        if self.select_error is not None:
+            raise self.select_error
+        self._store.save_settings(
+            self._store.settings.model_copy(update={"input_device_name": device_name})
+        )
+
+    def trigger_command(self, cmd: VoiceCommand) -> None: ...
+    def undo_last_phrase(self) -> None: ...
+    def update_formatting(self, fmt: FormattingState) -> None: ...
+    def apply_preset(self, preset_id: str) -> None: ...
+
+
+def test_session_bar_input_mic_selector_unavailable_and_listening_lock(qtbot: QtBot) -> None:
+    """Input Microphone combo & Refresh button render choices, NoFocus, and lock in LISTENING."""
+    bar = _build_session_bar(qtbot)
+    assert bar.input_device_combo.focusPolicy() == Qt.FocusPolicy.NoFocus
+    assert bar.refresh_devices_btn.focusPolicy() == Qt.FocusPolicy.NoFocus
+    assert bar.refresh_devices_btn.text() == "Refresh"
+    assert any(lbl.text() == "Input Microphone" for lbl in bar.findChildren(QLabel))
+
+    changes: list[str | None] = []
+    bar.input_device_changed.connect(changes.append)
+    bar.set_input_devices(["Built-in Mic", "USB Headset", "Built-in Mic"], "Offline USB")
+    assert changes == []
+    items = [bar.input_device_combo.itemText(i) for i in range(bar.input_device_combo.count())]
+    assert items == ["System Default", "Built-in Mic", "USB Headset", "Offline USB (Unavailable)"]
+    assert bar.selected_input_device() == "Offline USB"
+
+    bar.input_device_combo.setCurrentIndex(0)
+    bar.input_device_combo.setCurrentIndex(2)
+    assert changes == [None, "USB Headset"]
+
+    with qtbot.waitSignal(bar.refresh_devices_requested, timeout=1000):
+        qtbot.mouseClick(bar.refresh_devices_btn, Qt.MouseButton.LeftButton)
+
+    bar.on_session_state(SessionState.LISTENING)
+    assert not bar.input_device_combo.isEnabled()
+    assert not bar.refresh_devices_btn.isEnabled()
+    bar.on_session_state(SessionState.PAUSED)
+    assert bar.input_device_combo.isEnabled()
+    assert bar.refresh_devices_btn.isEnabled()
+
+
+def test_studio_window_mic_selection_refresh_unavailable_and_errors(qtbot: QtBot) -> None:
+    """StudioMainWindow syncs saved mic, alerts on missing mic, refreshes, and handles errors."""
+    store = FakeConfigStore(settings=AppSettings(input_device_name="USB Headset"))
+    controller = _FakeMicController(store, devices=["Built-in Mic"])
+    window = StudioMainWindow(controller, store)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+
+    mic_panel = window.findChild(LiveMicPanel)
+    header = window.findChild(SessionHeaderWidget)
+    assert mic_panel is not None
+    assert header is not None
+    assert mic_panel.input_device_combo.currentText() == "USB Headset (Unavailable)"
+    assert header.safety_banner.isVisible()
+    assert "USB Headset" in header.safety_banner.text()
+
+    controller.devices = ["Built-in Mic", "USB Headset"]
+    qtbot.mouseClick(mic_panel.refresh_devices_btn, Qt.MouseButton.LeftButton)
+    assert mic_panel.input_device_combo.currentText() == "USB Headset"
+    assert not header.safety_banner.isVisible()
+
+    mic_panel.input_device_combo.setCurrentIndex(0)
+    assert controller.selected_calls[-1] is None
+    assert store.settings.input_device_name is None
+
+    controller.select_error = MicUnavailableError(
+        "Could not switch microphone.", "mic_select_failed"
+    )
+    mic_panel.input_device_combo.setCurrentIndex(1)
+    assert header.safety_banner.isVisible()
+    assert "Could not switch microphone." in header.safety_banner.text()
+
+    controller.list_error = AudioError("Could not list microphones.", "mic_query_failed")
+    qtbot.mouseClick(mic_panel.refresh_devices_btn, Qt.MouseButton.LeftButton)
+    assert "Could not list microphones." in header.safety_banner.text()
+
+
+def test_studio_window_input_mic_popup_whitelisted_by_popup_filter(qtbot: QtBot) -> None:
+    """Opening Input Microphone dropdown emits whitelisted_hwnds_changed with the popup HWND."""
+    store = FakeConfigStore()
+    controller = _FakeMicController(store, devices=["Built-in Mic", "USB Headset"])
+    window = StudioMainWindow(controller, store)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+
+    mic_panel = window.findChild(LiveMicPanel)
+    assert mic_panel is not None
+    emitted_batches: list[list[int]] = []
+    window.whitelisted_hwnds_changed.connect(emitted_batches.append)
+
+    mic_panel.input_device_combo.showPopup()
+    popup_win = mic_panel.input_device_combo.view().window()
+    qtbot.waitUntil(popup_win.isVisible, timeout=2000)
+    popup_hwnd = int(popup_win.winId())
+    qtbot.waitUntil(lambda: any(popup_hwnd in batch for batch in emitted_batches), timeout=2000)
+    assert popup_hwnd in window.get_whitelisted_hwnds()
+    mic_panel.input_device_combo.hidePopup()

@@ -1,5 +1,7 @@
 """Header status bar, live microphone panel, and unified SessionBar widget."""
 
+from collections.abc import Sequence
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
@@ -186,6 +188,8 @@ class SessionBar(QWidget):
     pause_requested = Signal()
     stop_requested = Signal()
     engine_profile_changed = Signal(object)
+    input_device_changed = Signal(object)
+    refresh_devices_requested = Signal()
     alert_dismissed = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -204,6 +208,8 @@ class SessionBar(QWidget):
         self.mic_panel.pause_clicked.connect(self.pause_requested.emit)
         self.mic_panel.stop_clicked.connect(self.stop_requested.emit)
         self.mic_panel.engine_profile_changed.connect(self.engine_profile_changed.emit)
+        self.mic_panel.input_device_changed.connect(self.input_device_changed.emit)
+        self.mic_panel.refresh_devices_clicked.connect(self.refresh_devices_requested.emit)
         self.header.alert_dismissed.connect(self.alert_dismissed.emit)
 
         self.offline_badge = self.header.offline_badge
@@ -216,9 +222,19 @@ class SessionBar(QWidget):
         self.start_btn = self.mic_panel.start_btn
         self.pause_btn = self.mic_panel.pause_btn
         self.stop_btn = self.mic_panel.stop_btn
+        self.input_device_combo = self.mic_panel.input_device_combo
+        self.refresh_devices_btn = self.mic_panel.refresh_devices_btn
         self.engine_profile_combo = self.mic_panel.engine_profile_combo
         self.mic_bar = self.mic_panel.mic_bar
         self.mic_level_label = self.mic_panel.mic_level_label
+
+    def set_input_devices(self, devices: Sequence[str], selected_name: str | None) -> None:
+        """Sync the input microphone dropdown with detected devices and saved selection."""
+        self.mic_panel.set_input_devices(devices, selected_name)
+
+    def selected_input_device(self) -> str | None:
+        """Return the currently selected input microphone name, or None for System Default."""
+        return self.mic_panel.selected_input_device()
 
     def set_engine_profile(self, profile: EngineProfile) -> None:
         """Sync the offline speech engine profile selector."""

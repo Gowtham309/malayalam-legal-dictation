@@ -4,9 +4,10 @@
 
 | Step | Agent | Status | Notes |
 |---|---|---|---|
-| implement-backend | backend-coder | ✅ | 4/4 goals ✅ · 86 targeted tests pass (fakes pending tester) |
-| implement-frontend | frontend-coder | ⏳ | |
+| implement-backend | backend-coder | ⏳ | |
+| implement-frontend | frontend-coder | ✅ | 3/3 goals ✅ · 14/14 UI bar tests + ui-proof captured |
 | test+review | tester, reviewer | ⏸️ | |
 
 Agents:
 Decisions: D-09
+

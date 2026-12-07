@@ -1,14 +1,24 @@
 """Shared display mappings and live microphone panel for SessionBar."""
 
 import math
+from collections.abc import Sequence
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QProgressBar, QWidget
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QProgressBar,
+    QPushButton,
+    QWidget,
+)
 
 from src.domain.enums import EngineProfile, PauseReason, SessionState
 from src.ui.theme import init_panel, make_button
 
 _MIC_BAR_MAX = 100
+_MIN_MIC_COMBO_CHARS = 18
 
 _SESSION_DISPLAY: dict[SessionState, tuple[str, str, str]] = {
     SessionState.IDLE: ("Session: Idle", "outline", "MS Word: Ready on Start"),
@@ -57,16 +67,19 @@ def _clamp_rms_pct(rms: float) -> int:
 
 
 class LiveMicPanel(QFrame):
-    """Session lifecycle controls, offline speech profile selector, and real-time mic RMS meter."""
+    """Session lifecycle controls, input microphone selector, speech profile, and mic RMS meter."""
 
     start_clicked = Signal()
     pause_clicked = Signal()
     stop_clicked = Signal()
     engine_profile_changed = Signal(object)
+    input_device_changed = Signal(object)
+    refresh_devices_clicked = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._syncing_profile = False
+        self._syncing_device = False
         layout = init_panel(self, "1. Live Microphone Dictation", "Direct MS Word typing")
 
         btn_row = QHBoxLayout()
@@ -82,6 +95,9 @@ class LiveMicPanel(QFrame):
         btn_row.addStretch(1)
         layout.addLayout(btn_row)
 
+        mic_row, self.input_device_combo, self.refresh_devices_btn = self._build_mic_row()
+        layout.addLayout(mic_row)
+
         profile_row, self.engine_profile_combo = self._build_profile_row()
         layout.addLayout(profile_row)
 
@@ -92,8 +108,25 @@ class LiveMicPanel(QFrame):
         note = QLabel("RAM-only phrase buffer · No built-in transcript editor")
         note.setObjectName("muted_note")
         layout.addWidget(note)
+        self.set_input_devices([], None)
         self.set_engine_profile(EngineProfile.BALANCED)
         self.set_session_state(SessionState.IDLE)
+
+    def _build_mic_row(self) -> tuple[QHBoxLayout, QComboBox, QPushButton]:
+        row = QHBoxLayout()
+        combo = QComboBox()
+        combo.setObjectName("input_device_combo")
+        combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        combo.setMinimumContentsLength(_MIN_MIC_COMBO_CHARS)
+        combo.currentIndexChanged.connect(self._on_device_selected)
+        refresh_btn = make_button("Refresh", "refresh_devices_button", "default")
+        refresh_btn.setToolTip("Refresh available input microphones")
+        refresh_btn.clicked.connect(self.refresh_devices_clicked.emit)
+        row.addWidget(QLabel("Input Microphone"))
+        row.addWidget(combo, 1)
+        row.addWidget(refresh_btn)
+        return row, combo, refresh_btn
 
     def _build_profile_row(self) -> tuple[QHBoxLayout, QComboBox]:
         row = QHBoxLayout()
@@ -123,6 +156,43 @@ class LiveMicPanel(QFrame):
         bar.setTextVisible(False)
         return row, level_label, bar
 
+    def set_input_devices(self, devices: Sequence[str], selected_name: str | None) -> None:
+        """Populate OS input microphones plus System Default without emitting change signals."""
+        selected = selected_name.strip() if isinstance(selected_name, str) else None
+        selected = selected or None
+        unique_devices: list[str] = []
+        seen: set[str] = set()
+        for dev in devices:
+            cleaned = dev.strip()
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                unique_devices.append(cleaned)
+
+        self._syncing_device = True
+        try:
+            self.input_device_combo.clear()
+            self.input_device_combo.addItem("System Default", None)
+            for dev in unique_devices:
+                self.input_device_combo.addItem(dev, dev)
+            if selected is not None and selected not in seen:
+                self.input_device_combo.addItem(f"{selected} (Unavailable)", selected)
+            target_idx = 0 if selected is None else self.input_device_combo.findData(selected)
+            self.input_device_combo.setCurrentIndex(max(0, target_idx))
+        finally:
+            self._syncing_device = False
+
+    def selected_input_device(self) -> str | None:
+        """Return the currently selected input microphone name, or None for System Default."""
+        raw = self.input_device_combo.currentData()
+        return raw if isinstance(raw, str) else None
+
+    def _on_device_selected(self) -> None:
+        if self._syncing_device:
+            return
+        raw = self.input_device_combo.currentData()
+        if raw is None or isinstance(raw, str):
+            self.input_device_changed.emit(raw)
+
     def set_engine_profile(self, profile: EngineProfile) -> None:
         """Sync the offline speech engine dropdown without emitting change signals."""
         idx = self.engine_profile_combo.findData(profile.value)
@@ -143,12 +213,15 @@ class LiveMicPanel(QFrame):
 
     def set_session_state(self, state: SessionState) -> None:
         """Update lifecycle button labels and enabled states."""
+        is_listening = state is SessionState.LISTENING
         self.start_btn.setText("Resume" if state is SessionState.PAUSED else "Start Dictation")
-        self.start_btn.setEnabled(state is not SessionState.LISTENING)
-        self.pause_btn.setEnabled(state is SessionState.LISTENING)
+        self.start_btn.setEnabled(not is_listening)
+        self.pause_btn.setEnabled(is_listening)
         self.stop_btn.setEnabled(state in (SessionState.LISTENING, SessionState.PAUSED))
-        self.engine_profile_combo.setEnabled(state is not SessionState.LISTENING)
-        if state is not SessionState.LISTENING:
+        self.engine_profile_combo.setEnabled(not is_listening)
+        self.input_device_combo.setEnabled(not is_listening)
+        self.refresh_devices_btn.setEnabled(not is_listening)
+        if not is_listening:
             self.set_mic_level(0.0)
 
     def set_mic_level(self, rms: float) -> None:
