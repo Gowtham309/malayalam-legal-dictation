@@ -6,7 +6,7 @@
 |---|---|---|---|
 | implement-backend | backend-coder | ⏳ | |
 | implement-frontend | frontend-coder | ✅ | 3/3 goals ✅ · 14/14 UI bar tests + ui-proof captured |
-| test+review | tester, reviewer | ⏸️ | |
+| test+review | tester, reviewer | ⏳ | |
 
 Agents:
 Decisions: D-09
