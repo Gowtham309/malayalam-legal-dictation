@@ -364,6 +364,19 @@ def test_app_bootstrap_store_controller_and_main(
     assert app_main._load_studio_window_cls() is StudioMainWindow
 
 
+def test_app_bootstrap_controller_input_device_selection() -> None:
+    """_BootstrapController lists [] and persists input_device_name only outside LISTENING."""
+    store = app_main._BootstrapConfigStore()
+    controller = app_main._BootstrapController(store)
+    assert controller.list_input_devices() == []
+    controller.select_input_device("  USB Mic  ")
+    assert store.load_all()[0].input_device_name == "USB Mic"
+    controller.start_or_resume()
+    controller.select_input_device("Other Mic")
+    assert store.load_all()[0].input_device_name == "USB Mic"
+    controller.stop()
+
+
 def test_studio_shell_light_theme_palette_qss_and_unclipped_layout(
     qtbot: QtBot,
     fake_config_store: FakeConfigStore,
