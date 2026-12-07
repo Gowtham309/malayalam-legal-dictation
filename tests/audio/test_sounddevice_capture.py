@@ -186,6 +186,23 @@ def test_list_input_devices_deduplicates_preserving_order() -> None:
     assert source.list_input_devices() == ["Built-in Mic", "USB Headset Mic"]
 
 
+def test_select_input_device_normalizes_unicode_nfc_when_resolving() -> None:
+    """Unicode NFD/NFC variants and whitespace match PortAudio device names consistently."""
+    backend = FakeSoundDeviceBackend(
+        [{"name": "Micro\u0301phone USB", "max_input_channels": 1, "hostapi": 0, "index": 0}]
+    )
+    source = SoundDeviceAudioSource(VadSegmenter(ConstantVadRunner()), sd_backend=backend)
+    assert source.list_input_devices() == ["Micr\u00f3phone USB"]
+    source.select_input_device("  Micr\u00f3phone USB  ")
+    assert source.check_device_alive() is True
+    source.start(lambda _: None, lambda _: None, lambda _: None)
+    try:
+        assert backend.stream is not None
+        assert backend.stream.device == 0
+    finally:
+        source.discard_buffers()
+
+
 def test_select_input_device_resolves_default_hostapi_checks_alive_and_detects_unplug() -> None:
     """Selected mic resolves preferred hostapi index, tracks alive, and alerts on unplug."""
     backend = FakeSoundDeviceBackend(

@@ -248,6 +248,7 @@ class _FakeMicController:
         self.selected_calls: list[str | None] = []
         self.list_error: AudioError | None = None
         self.select_error: MicUnavailableError | AudioError | None = None
+        self.select_alert_window: StudioMainWindow | None = None
 
     def start_or_resume(self) -> None: ...
     def pause(self) -> None: ...
@@ -262,6 +263,16 @@ class _FakeMicController:
         self.selected_calls.append(device_name)
         if self.select_error is not None:
             raise self.select_error
+        if self.select_alert_window is not None:
+            self.select_alert_window.on_session_state(
+                SessionState.LISTENING,
+                SafetyAlert(
+                    level=AlertLevel.WARNING,
+                    code="mic_switch_while_listening",
+                    message="Pause or stop dictation before switching microphones.",
+                ),
+            )
+            return
         self._store.save_settings(
             self._store.settings.model_copy(update={"input_device_name": device_name})
         )
@@ -335,6 +346,18 @@ def test_studio_window_mic_selection_refresh_unavailable_and_errors(qtbot: QtBot
     mic_panel.input_device_combo.setCurrentIndex(1)
     assert header.safety_banner.isVisible()
     assert "Could not switch microphone." in header.safety_banner.text()
+    assert mic_panel.selected_input_device() is None
+
+    controller.select_error = None
+    controller.select_alert_window = window
+    mic_panel.input_device_combo.setCurrentIndex(1)
+    assert "Pause or stop dictation" in header.safety_banner.text()
+    assert mic_panel.selected_input_device() is None
+    controller.select_alert_window = None
+
+    qtbot.mouseClick(header.dismiss_alert_btn, Qt.MouseButton.LeftButton)
+    window.on_session_state(SessionState.IDLE, None)
+    assert not header.safety_banner.isVisible()
 
     controller.list_error = AudioError("Could not list microphones.", "mic_query_failed")
     qtbot.mouseClick(mic_panel.refresh_devices_btn, Qt.MouseButton.LeftButton)

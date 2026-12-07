@@ -368,7 +368,11 @@ def test_us06_cr1_missing_unplugged_mic_alerts_refresh_recovery_and_system_defau
         # Mid-session USB unplug triggers MicDisconnectedError -> PAUSED cleanly.
         sd_backend.devices.pop()
         qtbot.waitUntil(
-            lambda: container.coordinator.state == SessionState.PAUSED, timeout=_WAIT_MS
+            lambda: (
+                container.coordinator.state == SessionState.PAUSED
+                and header.pause_reason == PauseReason.MIC_DISCONNECTED
+            ),
+            timeout=_WAIT_MS,
         )
         assert header.pause_reason == PauseReason.MIC_DISCONNECTED
 
