@@ -8,23 +8,27 @@ from PySide6 import QtWidgets
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QCloseEvent, QShowEvent
 
-from src.domain.enums import AlertLevel, EngineProfile, SessionState
-from src.domain.errors import DomainError
+from src.domain.enums import AlertLevel, SessionState
 from src.domain.models import FormattingState, GlossaryEntry, LayoutPreset, SafetyAlert
 from src.domain.ports import ConfigStorePort, DictationControllerPort
 from src.ui._studio_hwnds import _collect_whitelisted_hwnds, _PopupHwndFilter
 from src.ui._studio_layout import (
     _DEF_H,
     _DEF_W,
+    apply_input_device_selection,
     build_manage_bar,
+    build_studio_panels,
+    clear_stale_mic_warning,
+    connect_panel_signals,
+    persist_engine_profile,
+    refresh_devices_from_store,
+    refresh_store_and_devices,
+    reload_controller_config,
+    restore_saved_mic_selection,
     setup_studio_chrome,
-    sync_input_devices,
 )
 from src.ui.dialogs.glossary_dialog import GlossaryDialog
 from src.ui.dialogs.presets_dialog import PresetsDialog
-from src.ui.widgets.formatting_bar import FormattingPanel, PresetGlossaryPanel
-from src.ui.widgets.session_bar import LiveMicPanel, SessionHeaderWidget
-from src.ui.widgets.toolbar_panel import CommandToolbarPanel
 from src.ui.win32_style import apply_noactivate_toolbar
 
 _BACKUP_TIP_ON = "Export or import local presets and glossary backup"
@@ -56,17 +60,15 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self._on_open_backup: Callable[[QtWidgets.QWidget], None] | None = None
         self._last_emitted_hwnds: list[int] | None = None
         self._last_mic_warning: str | None = None
-        self._header = SessionHeaderWidget()
-        self._mic_panel = LiveMicPanel()
-        self._toolbar_panel = CommandToolbarPanel()
-        self._fmt_panel = FormattingPanel()
-        self._preset_panel = PresetGlossaryPanel()
+        self._alert_seq = 0
+        p = self._panels = build_studio_panels()
+        self._header, self._mic_panel, self._toolbar_panel = p.header, p.mic, p.toolbar
+        self._fmt_panel, self._preset_panel = p.fmt, p.preset
         bar, btns = build_manage_bar(
             self.open_presets_dialog, self.open_glossary_dialog, self.open_backup_dialog
         )
         self.manage_presets_btn, self.manage_glossary_btn, self.manage_backup_btn = btns
-        cols = ((self._mic_panel, self._toolbar_panel), (self._fmt_panel, self._preset_panel))
-        setup_studio_chrome(self, self._header, cols, bar)
+        setup_studio_chrome(self, p.header, ((p.mic, p.toolbar), (p.fmt, p.preset)), bar)
         self._connect_signals()
         self._apply_session_state(SessionState.IDLE, None)
         self._refresh_from_store(apply_formatting=True)
@@ -77,16 +79,13 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self._popup_filter.attach()
 
     def _connect_signals(self) -> None:
-        self._mic_panel.start_clicked.connect(self._controller.start_or_resume)
-        self._mic_panel.pause_clicked.connect(self._controller.pause)
-        self._mic_panel.stop_clicked.connect(self._controller.stop)
-        self._mic_panel.engine_profile_changed.connect(self._on_engine_profile_changed)
-        self._mic_panel.input_device_changed.connect(self._on_input_device_changed)
-        self._mic_panel.refresh_devices_clicked.connect(self._on_refresh_devices_clicked)
-        self._toolbar_panel.command_triggered.connect(self._controller.trigger_command)
-        self._toolbar_panel.undo_clicked.connect(self._controller.undo_last_phrase)
-        self._fmt_panel.formatting_changed.connect(self._controller.update_formatting)
-        self._preset_panel.apply_preset_requested.connect(self._controller.apply_preset)
+        connect_panel_signals(
+            self._panels,
+            self._controller,
+            lambda p: persist_engine_profile(self._store, self._controller, self._header, p),
+            self._on_input_device_changed,
+            self._on_refresh_devices_clicked,
+        )
         self._header.alert_dismissed.connect(self._on_alert_dismissed)
         self._session_state_sig.connect(self._apply_session_state)
         self._mic_level_sig.connect(self._mic_panel.set_mic_level)
@@ -97,18 +96,12 @@ class StudioMainWindow(QtWidgets.QMainWindow):
     def _refresh_from_store(
         self, *, apply_formatting: bool = False, presets_override: list[LayoutPreset] | None = None
     ) -> None:
-        try:
-            settings, loaded_presets, glossary, warnings = self._store.load_all()
-        except DomainError as exc:
-            self._header.show_banner(exc.user_message, AlertLevel.WARNING.value)
+        loaded = refresh_store_and_devices(
+            self._store, self._controller, self._panels, self._last_mic_warning, presets_override
+        )
+        if loaded is None:
             return
-        presets = loaded_presets if presets_override is None else presets_override
-        cur = self._preset_panel.preset_combo.currentData()
-        valid = isinstance(cur, str) and any(p.id == cur for p in presets)
-        self._preset_panel.set_presets(presets, cur if valid else settings.active_preset_id)
-        self._preset_panel.set_glossary(glossary)
-        self._mic_panel.set_engine_profile(settings.engine_profile)
-        self._sync_devices(settings.input_device_name, warn_if_missing=not warnings)
+        settings, warnings, self._last_mic_warning = loaded
         if apply_formatting:
             self._apply_formatting_changed(settings.formatting, warnings[0] if warnings else None)
         elif warnings:
@@ -137,7 +130,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         if self._on_open_backup is not None:
             self._on_open_backup(self)
             self._refresh_from_store(apply_formatting=False)
-            self._reload_controller()
+            reload_controller_config(self._controller, self._header)
             self._popup_filter.schedule_flush()
 
     def _run_dialog(self, dialog: QtWidgets.QDialog) -> None:
@@ -147,75 +140,30 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             dialog.deleteLater()
             self._popup_filter.schedule_flush()
 
-    def _reload_controller(self) -> None:
-        reload_fn = getattr(self._controller, "reload_config", None)
-        if not callable(reload_fn):
-            return
-        try:
-            warnings = reload_fn()
-        except DomainError as exc:
-            self._header.show_banner(exc.user_message, AlertLevel.WARNING.value)
-            return
-        if isinstance(warnings, list) and warnings and isinstance(warnings[0], str):
-            self._header.show_banner(warnings[0], AlertLevel.WARNING.value)
-
     def _on_presets_changed(self, presets: list[LayoutPreset]) -> None:
         self._refresh_from_store(apply_formatting=False, presets_override=presets)
-        self._reload_controller()
+        reload_controller_config(self._controller, self._header)
 
     def _on_glossary_changed(self, glossary: list[GlossaryEntry]) -> None:
         self._preset_panel.set_glossary(glossary)
-        self._reload_controller()
-
-    def _on_engine_profile_changed(self, profile: EngineProfile) -> None:
-        try:
-            settings, _, _, _ = self._store.load_all()
-            if settings.engine_profile != profile:
-                self._store.save_settings(settings.model_copy(update={"engine_profile": profile}))
-        except DomainError as exc:
-            self._header.show_banner(exc.user_message, AlertLevel.WARNING.value)
-            return
-        self._reload_controller()
-
-    def _clear_stale_mic_warning(self) -> None:
-        if (
-            self._last_mic_warning is not None
-            and self._header.safety_banner.text() == self._last_mic_warning
-        ):
-            self._header.clear_safety_alert()
-            self._last_mic_warning = None
-
-    def _sync_devices(self, selected_name: str | None, *, warn_if_missing: bool) -> None:
-        new_warning = sync_input_devices(
-            self._controller,
-            self._mic_panel,
-            self._header,
-            selected_name,
-            warn_if_missing=warn_if_missing,
-        )
-        if new_warning is None:
-            self._clear_stale_mic_warning()
-        self._last_mic_warning = new_warning
+        reload_controller_config(self._controller, self._header)
 
     def _on_input_device_changed(self, device_name: object) -> None:
-        selected = device_name if isinstance(device_name, str) else None
-        try:
-            self._controller.select_input_device(selected)
-        except DomainError as exc:
-            self._header.show_banner(exc.user_message, AlertLevel.WARNING.value)
+        seq_before = self._alert_seq
+        ok = apply_input_device_selection(self._store, self._controller, self._panels, device_name)
+        if not ok or self._alert_seq != seq_before:
+            if ok:
+                restore_saved_mic_selection(self._store, self._mic_panel, self._header)
             return
-        self._clear_stale_mic_warning()
+        self._last_mic_warning = clear_stale_mic_warning(self._header, self._last_mic_warning)
 
     def _on_refresh_devices_clicked(self) -> None:
-        try:
-            settings, _, _, _ = self._store.load_all()
-            selected = settings.input_device_name
-        except DomainError as exc:
-            self._header.show_banner(exc.user_message, AlertLevel.WARNING.value)
-            return
-        self._sync_devices(selected, warn_if_missing=True)
+        self._last_mic_warning = refresh_devices_from_store(
+            self._store, self._controller, self._panels, self._last_mic_warning
+        )
 
     def _on_alert_dismissed(self) -> None:
+        self._last_mic_warning = None
         self.alert_dismissed.emit()
         if callable(dismiss_fn := getattr(self._controller, "dismiss_alert", None)):
             dismiss_fn()
@@ -270,7 +218,12 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self._formatting_changed_sig.emit(fmt, warning)
 
     def _apply_session_state(self, state: SessionState, alert: SafetyAlert | None) -> None:
+        if alert is not None:
+            self._alert_seq += 1
+            self._last_mic_warning = alert.message if alert.code == "mic_unavailable" else None
         self._header.set_session_state(state, alert)
+        if state is SessionState.IDLE and alert is None and self._last_mic_warning is not None:
+            self._header.show_banner(self._last_mic_warning, AlertLevel.WARNING.value)
         self._mic_panel.set_session_state(state)
 
     def _apply_formatting_changed(self, fmt: FormattingState, warning: str | None) -> None:

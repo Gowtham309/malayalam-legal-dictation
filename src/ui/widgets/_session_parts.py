@@ -1,6 +1,7 @@
 """Shared display mappings and live microphone panel for SessionBar."""
 
 import math
+import unicodedata
 from collections.abc import Sequence
 
 from PySide6.QtCore import Qt, Signal
@@ -57,6 +58,13 @@ _PAUSE_REASON_TEXT: dict[PauseReason, tuple[str, str]] = {
         "Check your microphone in Windows Settings and try again.",
     ),
 }
+
+
+def normalize_device_name(device_name: str | None) -> str | None:
+    """Normalize an input device name to Unicode NFC and convert blank strings to None."""
+    if device_name is None:
+        return None
+    return unicodedata.normalize("NFC", device_name).strip() or None
 
 
 def _clamp_rms_pct(rms: float) -> int:
@@ -158,13 +166,12 @@ class LiveMicPanel(QFrame):
 
     def set_input_devices(self, devices: Sequence[str], selected_name: str | None) -> None:
         """Populate OS input microphones plus System Default without emitting change signals."""
-        selected = selected_name.strip() if isinstance(selected_name, str) else None
-        selected = selected or None
+        selected = normalize_device_name(selected_name)
         unique_devices: list[str] = []
         seen: set[str] = set()
         for dev in devices:
-            cleaned = dev.strip()
-            if cleaned and cleaned not in seen:
+            cleaned = normalize_device_name(dev)
+            if cleaned is not None and cleaned not in seen:
                 seen.add(cleaned)
                 unique_devices.append(cleaned)
 
@@ -177,6 +184,22 @@ class LiveMicPanel(QFrame):
             if selected is not None and selected not in seen:
                 self.input_device_combo.addItem(f"{selected} (Unavailable)", selected)
             target_idx = 0 if selected is None else self.input_device_combo.findData(selected)
+            self.input_device_combo.setCurrentIndex(max(0, target_idx))
+        finally:
+            self._syncing_device = False
+
+    def set_selected_input_device(self, device_name: str | None) -> None:
+        """Select a microphone item in the combo box without emitting change signals."""
+        selected = normalize_device_name(device_name)
+        self._syncing_device = True
+        try:
+            if selected is None:
+                self.input_device_combo.setCurrentIndex(0)
+                return
+            target_idx = self.input_device_combo.findData(selected)
+            if target_idx < 0:
+                self.input_device_combo.addItem(f"{selected} (Unavailable)", selected)
+                target_idx = self.input_device_combo.findData(selected)
             self.input_device_combo.setCurrentIndex(max(0, target_idx))
         finally:
             self._syncing_device = False

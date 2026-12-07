@@ -7,7 +7,7 @@
 | implement-backend | backend-coder | ⏳ | |
 | implement-frontend | frontend-coder | ✅ | 3/3 goals ✅ · 14/14 UI bar tests + ui-proof captured |
 | test+review | tester, reviewer | ✅ | 4/5 goals ✅ · 1 E2E fail (startup mic banner) · review 0C/3M/4m |
-| debug |  | ⏳ |  |
+| debug |  | ✅ | 3/3 goals ✅ · 343 passed, all 6 gates green |
 
 Agents:
 Decisions: D-09

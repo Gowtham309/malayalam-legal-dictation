@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import sys
+import unicodedata
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
@@ -127,9 +128,22 @@ class _BootstrapController:
 
     def select_input_device(self, device_name: str | None) -> None:
         if self._state == SessionState.LISTENING:
+            if self._view is not None:
+                self._view.on_session_state(
+                    self._state,
+                    SafetyAlert(
+                        level=AlertLevel.WARNING,
+                        code="mic_switch_while_listening",
+                        message="Pause or stop dictation before switching the input microphone.",
+                    ),
+                )
             return
         settings, _, _, _ = self._store.load_all()
-        normalized = device_name.strip() if isinstance(device_name, str) else None
+        normalized = (
+            unicodedata.normalize("NFC", device_name).strip()
+            if isinstance(device_name, str)
+            else None
+        )
         self._store.save_settings(
             settings.model_copy(update={"input_device_name": normalized or None})
         )

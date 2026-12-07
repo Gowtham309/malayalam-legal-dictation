@@ -34,6 +34,41 @@ __all__ = ["InputStreamHandle", "SoundDeviceAudioSource", "SoundDeviceBackend"]
 _LOGGER = logging.getLogger(__name__)
 _POLL_JOIN_TIMEOUT_S = 1.0
 _DISCONNECT_MSG = "Microphone disconnected. Reconnect your headset or mic and click Resume."
+_Callbacks = tuple[
+    Callable[[AudioChunk], None], Callable[[float], None], Callable[[DomainError], None]
+]
+
+
+def _compute_mono_rms(indata: NDArray[np.float32]) -> tuple[NDArray[np.float32], float]:
+    mono = np.asarray(indata, dtype=np.float32).reshape(-1)
+    if mono.size == 0:
+        return mono, 0.0
+    return mono, float(np.sqrt(np.mean(np.square(mono, dtype=np.float64))))
+
+
+def _is_device_alive(
+    sd_backend: SoundDeviceBackend,
+    active_device: tuple[int | None, str | None],
+    selected_device: tuple[int | None, str | None],
+) -> bool:
+    active_index, active_name = active_device
+    selected_index, selected_name = selected_device
+    if active_name is not None:
+        return check_device_present(sd_backend, active_index, active_name)
+    if selected_name is not None:
+        try:
+            resolve_input_device(sd_backend, None, selected_name)
+        except MicUnavailableError:
+            return False
+        return True
+    return check_device_present(sd_backend, selected_index, None)
+
+
+def _join_and_close(thread: threading.Thread | None, stream: InputStreamHandle | None) -> None:
+    if thread is not None and thread is not threading.current_thread():
+        thread.join(timeout=_POLL_JOIN_TIMEOUT_S)
+    if stream is not None:
+        safe_close_stream(stream)
 
 
 class SoundDeviceAudioSource:
@@ -61,12 +96,9 @@ class SoundDeviceAudioSource:
         self._active = False
         self._disconnect_reported = False
         self._pending_disconnect_reason: str | None = None
-        self._active_device_index: int | None = None
-        self._active_device_name: str | None = None
+        self._active_device: tuple[int | None, str | None] = (None, None)
         self._remainder = np.empty(0, dtype=np.float32)
-        self._on_chunk: Callable[[AudioChunk], None] | None = None
-        self._on_level: Callable[[float], None] | None = None
-        self._on_error: Callable[[DomainError], None] | None = None
+        self._callbacks: _Callbacks | None = None
 
     def list_input_devices(self) -> list[str]:
         """Return deduplicated OS input microphone names in order without opening a stream."""
@@ -94,9 +126,8 @@ class SoundDeviceAudioSource:
             self._sd, active_index, self._audio_callback, device_name=target_name
         )
         with self._lock:
-            self._on_chunk, self._on_level, self._on_error = on_chunk, on_level, on_error
-            self._active_device_index = active_index
-            self._active_device_name = active_name
+            self._callbacks = (on_chunk, on_level, on_error)
+            self._active_device = (active_index, active_name)
             self._disconnect_reported = False
             self._pending_disconnect_reason = None
             self._remainder = np.empty(0, dtype=np.float32)
@@ -127,19 +158,17 @@ class SoundDeviceAudioSource:
     def check_device_alive(self) -> bool:
         """Verify that the active or selected microphone is still present in PortAudio."""
         with self._lock:
-            active_index = self._active_device_index
-            active_name = self._active_device_name
-            selected_index = self._device_index
-            selected_name = self._device_name
-        if active_name is not None:
-            return check_device_present(self._sd, active_index, active_name)
-        if selected_name is not None:
-            try:
-                resolve_input_device(self._sd, None, selected_name)
-            except MicUnavailableError:
-                return False
-            return True
-        return check_device_present(self._sd, selected_index, None)
+            active_device = self._active_device
+            selected_device = (self._device_index, self._device_name)
+        return _is_device_alive(self._sd, active_device, selected_device)
+
+    def _reset_stream_state_locked(self, *, wake: bool) -> None:
+        self._active = False
+        self._active_device = (None, None)
+        self._pending_disconnect_reason = None
+        self._stop_event.set()
+        if wake:
+            self._wake_event.set()
 
     def _start_stream_and_monitor(
         self, stream: InputStreamHandle, *, selected_name: str | None = None
@@ -148,15 +177,10 @@ class SoundDeviceAudioSource:
             stream.start()
         except Exception as exc:
             with self._lock:
-                self._active = False
-                self._active_device_index = None
-                self._active_device_name = None
-                self._pending_disconnect_reason = None
-                self._stop_event.set()
-                self._wake_event.set()
+                self._reset_stream_state_locked(wake=True)
                 if self._stream is stream:
                     self._stream = None
-                self._on_chunk = self._on_level = self._on_error = None
+                self._callbacks = None
             safe_close_stream(stream)
             _LOGGER.warning("event=mic_open_failed error_code=mic_unavailable")
             raise MicUnavailableError(classify_unavailable_message(exc, selected_name)) from exc
@@ -170,18 +194,10 @@ class SoundDeviceAudioSource:
 
     def _teardown_stream(self) -> None:
         with self._lock:
-            self._active = False
-            self._active_device_index = None
-            self._active_device_name = None
-            self._pending_disconnect_reason = None
-            self._stop_event.set()
-            self._wake_event.set()
+            self._reset_stream_state_locked(wake=True)
             stream, self._stream = self._stream, None
             thread, self._poll_thread = self._poll_thread, None
-        if thread is not None and thread is not threading.current_thread():
-            thread.join(timeout=_POLL_JOIN_TIMEOUT_S)
-        if stream is not None:
-            safe_close_stream(stream)
+        _join_and_close(thread, stream)
 
     def _poll_device_loop(self) -> None:
         interval_s = MIC_ALIVE_POLL_MS / 1000.0
@@ -190,9 +206,7 @@ class SoundDeviceAudioSource:
                 return
             self._wake_event.wait(timeout=interval_s)
             self._wake_event.clear()
-            if self._dispatch_pending_disconnect():
-                return
-            if self._stop_event.is_set():
+            if self._dispatch_pending_disconnect() or self._stop_event.is_set():
                 return
             if not self.check_device_alive():
                 self._request_disconnect("device_not_alive")
@@ -207,10 +221,9 @@ class SoundDeviceAudioSource:
                 return
             self._wake_event.set()
         try:
-            mono = np.asarray(indata, dtype=np.float32).reshape(-1)
+            mono, rms = _compute_mono_rms(indata)
             if mono.size == 0:
                 return
-            rms = float(np.sqrt(np.mean(np.square(mono, dtype=np.float64))))
             chunks, on_chunk, on_level = self._process_samples(mono)
         except (self._sd.PortAudioError, OSError):
             self._request_disconnect("callback_io_error")
@@ -227,12 +240,12 @@ class SoundDeviceAudioSource:
         list[AudioChunk], Callable[[AudioChunk], None] | None, Callable[[float], None] | None
     ]:
         with self._lock:
-            if not self._active:
+            if not self._active or self._callbacks is None:
                 return [], None, None
             chunks, self._remainder = feed_mono_into_segmenter(
                 self._segmenter, self._remainder, mono
             )
-            return chunks, self._on_chunk, self._on_level
+            return chunks, self._callbacks[0], self._callbacks[1]
 
     def _request_disconnect(self, reason: str) -> None:
         with self._lock:
@@ -245,16 +258,11 @@ class SoundDeviceAudioSource:
 
     def _dispatch_pending_disconnect(self) -> bool:
         with self._lock:
-            reason = self._pending_disconnect_reason
-            if reason is None:
+            if (reason := self._pending_disconnect_reason) is None:
                 return False
-            self._pending_disconnect_reason = None
-            self._active = False
-            self._active_device_index = None
-            self._active_device_name = None
-            self._stop_event.set()
+            self._reset_stream_state_locked(wake=False)
             stream, self._stream = self._stream, None
-            on_error = self._on_error
+            on_error = self._callbacks[2] if self._callbacks is not None else None
         if stream is not None:
             safe_close_stream(stream)
         _LOGGER.warning("event=mic_disconnected reason=%s error_code=mic_disconnected", reason)

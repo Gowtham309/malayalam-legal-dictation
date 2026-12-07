@@ -76,21 +76,23 @@ def classify_unavailable_message(exc: Exception, device_name: str | None = None)
             "Microphone access was denied. Enable microphone permission in Windows "
             "Privacy Settings and try again."
         )
-    if device_name is not None:
-        return missing_selected_mic_message(device_name)
+    target_name = normalize_device_name(device_name)
+    if target_name is not None:
+        return missing_selected_mic_message(target_name)
     return _NO_MIC_MSG
 
 
 def extract_device_name(info: object) -> str | None:
-    """Extract input device name if info describes an input-capable PortAudio device."""
+    """Extract normalized input device name if info describes an input-capable PortAudio device."""
     if not isinstance(info, dict):
         return None
-    name = info.get("name")
+    raw_name = info.get("name")
     channels = info.get("max_input_channels", 0)
-    if not isinstance(name, str) or not name.strip() or channels is None:
+    cleaned = normalize_device_name(raw_name) if isinstance(raw_name, str) else None
+    if cleaned is None or channels is None:
         return None
     try:
-        return name if int(channels) > 0 else None
+        return cleaned if int(channels) > 0 else None
     except (TypeError, ValueError):
         return None
 
@@ -230,15 +232,14 @@ def check_device_present(
     sd_backend: SoundDeviceBackend, device_index: int | None, active_device_name: str | None
 ) -> bool:
     """Verify that the active microphone is still present in PortAudio."""
+    active_name = normalize_device_name(active_device_name)
     try:
         name = extract_device_name(query_device_info(sd_backend, device_index))
         if name is None:
             return False
         if device_index is not None:
-            return active_device_name is None or name == active_device_name
-        return active_device_name is None or active_device_name in list_input_device_names(
-            sd_backend
-        )
+            return active_name is None or name == active_name
+        return active_name is None or active_name in list_input_device_names(sd_backend)
     except Exception:
         return False
 

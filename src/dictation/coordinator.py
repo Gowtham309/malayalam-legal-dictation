@@ -31,6 +31,12 @@ from src.domain.ports import (
     WordTargetPort,
 )
 
+_LISTENING_MIC_SWITCH_ALERT = SafetyAlert(
+    level=AlertLevel.WARNING,
+    code="mic_switch_while_listening",
+    message="Pause or stop dictation before switching the input microphone.",
+)
+
 
 def _config_warning_alert(warnings: list[str]) -> SafetyAlert | None:
     if not warnings:
@@ -49,6 +55,36 @@ def _safe_stop_and_flush(audio: AudioSourcePort) -> AudioChunk | None:
     except DomainError as exc:
         log_event(logging.WARNING, "audio_flush_error", error_code=exc.code)
         return None
+
+
+def _finalize_pause_audio(
+    audio: AudioSourcePort,
+    pipeline: ChunkPipeline,
+    view: StudioViewPort,
+    reason: PauseReason,
+) -> None:
+    flushed = _safe_stop_and_flush(audio)
+    if reason in UNSAFE_WORD_PAUSE_REASONS:
+        if pipeline.clear():
+            view.on_cpu_lag(False, 0, 0)
+        audio.discard_buffers()
+    else:
+        pipeline.drain(flushed)
+
+
+def _stop_and_clear_session(
+    audio: AudioSourcePort,
+    pipeline: ChunkPipeline,
+    word: WordTargetPort,
+    view: StudioViewPort,
+    prev_state: SessionState,
+) -> None:
+    flushed = _safe_stop_and_flush(audio) if prev_state == SessionState.LISTENING else None
+    pipeline.drain(flushed)
+    audio.discard_buffers()
+    word.clear_undo_ref()
+    if pipeline.clear():
+        view.on_cpu_lag(False, 0, 0)
 
 
 class DictationCoordinator:
@@ -110,18 +146,10 @@ class DictationCoordinator:
     def select_input_device(self, device_name: str | None) -> None:
         """Persist and select input microphone; refuse mid-session changes while LISTENING."""
         if self.state == SessionState.LISTENING:
-            self._emit_state_alert(
-                SafetyAlert(
-                    level=AlertLevel.WARNING,
-                    code="mic_switch_while_listening",
-                    message="Pause or stop dictation before switching the input microphone.",
-                )
-            )
+            self._emit_state_alert(_LISTENING_MIC_SWITCH_ALERT)
             return
         self._config.update_input_device(
-            device_name,
-            self._audio,
-            lambda exc: self._emit_state_alert(alert_for_error(exc)),
+            device_name, self._audio, lambda exc: self._emit_state_alert(alert_for_error(exc))
         )
 
     def start_or_resume(self) -> None:
@@ -165,14 +193,7 @@ class DictationCoordinator:
             if prev_state == SessionState.STOPPED:
                 return
             self._state = SessionState.STOPPED
-        flushed = (
-            _safe_stop_and_flush(self._audio) if prev_state == SessionState.LISTENING else None
-        )
-        self._pipeline.drain(flushed)
-        self._audio.discard_buffers()
-        self._word.clear_undo_ref()
-        if self._pipeline.clear():
-            self._view.on_cpu_lag(False, 0, 0)
+        _stop_and_clear_session(self._audio, self._pipeline, self._word, self._view, prev_state)
         log_state_change(prev_state.value, SessionState.STOPPED.value)
         self._view.on_session_state(SessionState.STOPPED, None)
         self._view.on_undo_available(False)
@@ -235,13 +256,7 @@ class DictationCoordinator:
         if not should_pause:
             log_event(logging.DEBUG, "pause_ignored", state=prev_state.value, reason=reason.value)
             return
-        flushed = _safe_stop_and_flush(self._audio)
-        if reason in UNSAFE_WORD_PAUSE_REASONS:
-            if self._pipeline.clear():
-                self._view.on_cpu_lag(False, 0, 0)
-            self._audio.discard_buffers()
-        else:
-            self._pipeline.drain(flushed)
+        _finalize_pause_audio(self._audio, self._pipeline, self._view, reason)
         log_state_change(prev_state.value, SessionState.PAUSED.value, reason)
         self._view.on_session_state(SessionState.PAUSED, alert)
         self._view.on_undo_available(self._word.can_undo())
