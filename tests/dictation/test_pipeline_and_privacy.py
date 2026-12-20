@@ -99,24 +99,32 @@ def test_pipeline_catches_asr_and_word_domain_errors_as_safety_alerts(
     # 1. ASR failure raises DomainError -> ERROR SafetyAlert, stays LISTENING
     asr.next_exc = DomainError("Offline ASR failed on chunk.", code="asr_failure")
     coord.on_audio_chunk(_audio_chunk(1))
-    assert coord.process_next_chunk() is True
+    assert coord.process_next_chunk() is False
     assert coord.state is SessionState.LISTENING
     assert view.state_events[-1][1] is not None
     assert view.state_events[-1][1].level is AlertLevel.ERROR
     assert view.state_events[-1][1].code == "asr_failure"
 
-    # 2. ModelLoadError -> ERROR SafetyAlert
+    # 2. ModelLoadError -> ERROR SafetyAlert, pauses safely, and preserves buffered chunk
     asr.next_exc = ModelLoadError("Missing faster-whisper weights.")
     coord.on_audio_chunk(_audio_chunk(2))
-    coord.process_next_chunk()
+    assert coord.process_next_chunk() is False
+    assert coord.state is SessionState.PAUSED
+    assert coord.queue_depth == 1
+    assert view.state_events[-1][0] is SessionState.PAUSED
     assert view.state_events[-1][1] is not None
     assert view.state_events[-1][1].code == "model_load_error"
+
+    # Resume and drain the preserved chunk before testing Word insertion error
+    coord.start_or_resume()
+    assert coord.process_next_chunk() is True
+    assert coord.queue_depth == 0
 
     # 3. Word insertion error with PauseReason code -> pauses cleanly
     asr.queued_texts = ["വാദം"]
     word.insert_exc = DomainError("Word modal blocking.", code=PauseReason.WORD_MODAL_DIALOG.value)
     coord.on_audio_chunk(_audio_chunk(3))
-    coord.process_next_chunk()
+    assert coord.process_next_chunk() is False
     assert coord.state is SessionState.PAUSED
     assert view.state_events[-1][1] is not None
     assert view.state_events[-1][1].pause_reason is PauseReason.WORD_MODAL_DIALOG

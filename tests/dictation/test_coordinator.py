@@ -655,7 +655,10 @@ def test_coordinator_ignores_non_listening_and_guard_on_insert(
     err_coord = DictationCoordinator(audio, _ErrorAsr(), nlp, word, store, view)
     err_coord.start_or_resume()
     err_coord.on_audio_chunk(_make_chunk(2))
-    assert err_coord.process_next_chunk() is True
+    assert err_coord.process_next_chunk() is False
+    assert err_coord.state is SessionState.PAUSED
+    assert err_coord.queue_depth == 1
+    assert view.state_events[-1][0] is SessionState.PAUSED
     assert view.state_events[-1][1] is not None
     assert view.state_events[-1][1].code == "model_load_error"
 

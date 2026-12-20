@@ -73,8 +73,7 @@ def _create_valid_model_dir(models_dir: Path, profile: EngineProfile) -> Path:
 
 
 def _make_chunk(seq_id: int = 1, duration_ms: int = 1200) -> AudioChunk:
-    samples = int(SAMPLE_RATE_HZ * (duration_ms / 1000.0))
-    pcm = np.full(samples, 0.05, dtype=np.float32)
+    pcm = np.full(int(SAMPLE_RATE_HZ * (duration_ms / 1000.0)), 0.05, dtype=np.float32)
     return AudioChunk(
         pcm=pcm,
         duration_ms=duration_ms,
@@ -206,6 +205,18 @@ def test_fix2_legal_initial_prompt_is_malayalam_first_and_nfc() -> None:
     assert "High Court" in LEGAL_INITIAL_PROMPT
 
 
+def _make_balanced_coordinator(tmp_path: Path) -> tuple[Any, ...]:
+    audio, asr, nlp, word = (
+        FakeAudioSource(),
+        OfflineWhisperEngine(tmp_path),
+        FakeTextProcessor(),
+        FakeWordTarget(),
+    )
+    store = FakeConfigStore(settings=AppSettings(engine_profile=EngineProfile.BALANCED))
+    view = FakeStudioView()
+    return asr, audio, word, store, view, DictationCoordinator(audio, asr, nlp, word, store, view)
+
+
 def test_fix2_cuda_inference_error_preserves_chunk_pauses_safely_and_keeps_balanced(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -221,22 +232,15 @@ def test_fix2_cuda_inference_error_preserves_chunk_pauses_safely_and_keeps_balan
         "src.asr.whisper_engine.WhisperModel", lambda *_a, **_kw: failing_cuda_model
     )
 
-    audio = FakeAudioSource()
-    asr = OfflineWhisperEngine(tmp_path)
-    nlp = FakeTextProcessor()
-    word = FakeWordTarget()
+    asr, audio, word, store, view, coordinator = _make_balanced_coordinator(tmp_path)
     word.insert_spans(
         [TextSpan(text="മുമ്പ് ടൈപ്പ് ചെയ്ത വാചകം", script=ScriptKind.MALAYALAM)],
         AppSettings().formatting,
         attach_to_last=False,
     )
-    store = FakeConfigStore(settings=AppSettings(engine_profile=EngineProfile.BALANCED))
-    view = FakeStudioView()
-    coordinator = DictationCoordinator(audio, asr, nlp, word, store, view)
 
     coordinator.start_or_resume()
-    failed_chunk = _make_chunk(seq_id=PRESERVED_CHUNK_SEQ_ID, duration_ms=1500)
-    audio.emit_chunk(failed_chunk)
+    audio.emit_chunk(_make_chunk(seq_id=PRESERVED_CHUNK_SEQ_ID, duration_ms=1500))
     coordinator.process_next_chunk()
 
     assert coordinator.state == SessionState.PAUSED
@@ -245,8 +249,7 @@ def test_fix2_cuda_inference_error_preserves_chunk_pauses_safely_and_keeps_balan
         [TextSpan(text="മുമ്പ് ടൈപ്പ് ചെയ്ത വാചകം", script=ScriptKind.MALAYALAM)]
     ]
     assert word.can_undo() is True
-    assert asr.active_spec is not None
-    assert asr.active_spec.profile == EngineProfile.BALANCED
+    assert asr.active_spec is not None and asr.active_spec.profile == EngineProfile.BALANCED
     assert store.settings.engine_profile == EngineProfile.BALANCED
     paused_alerts = [
         alert for state, alert in view.state_events if state == SessionState.PAUSED and alert
@@ -271,19 +274,11 @@ def test_fix2_explicit_cpu_fallback_uses_balanced_on_cpu_and_drains_preserved_ch
 
     def _ctor(*args: object, **kwargs: object) -> _StubWhisperModel:
         load_calls.append((args, dict(kwargs)))
-        if kwargs.get("device") == "cuda":
-            return failing_cuda_model
-        return working_cpu_model
+        return failing_cuda_model if kwargs.get("device") == "cuda" else working_cpu_model
 
     monkeypatch.setattr("src.asr.whisper_engine.WhisperModel", _ctor)
 
-    audio = FakeAudioSource()
-    asr = OfflineWhisperEngine(tmp_path)
-    nlp = FakeTextProcessor()
-    word = FakeWordTarget()
-    store = FakeConfigStore(settings=AppSettings(engine_profile=EngineProfile.BALANCED))
-    view = FakeStudioView()
-    coordinator = DictationCoordinator(audio, asr, nlp, word, store, view)
+    asr, audio, word, _store, _view, coordinator = _make_balanced_coordinator(tmp_path)
 
     coordinator.start_or_resume()
     audio.emit_chunk(_make_chunk(seq_id=PRESERVED_CHUNK_SEQ_ID, duration_ms=1500))
@@ -295,10 +290,8 @@ def test_fix2_explicit_cpu_fallback_uses_balanced_on_cpu_and_drains_preserved_ch
     assert len(load_calls) == EXPECTED_GPU_LOAD_ATTEMPTS
     cpu_args, cpu_kwargs = load_calls[-1]
     assert cpu_args == (str(balanced_dir),)
-    assert cpu_kwargs["device"] == "cpu"
-    assert cpu_kwargs["compute_type"] == "int8"
-    assert asr.active_spec is not None
-    assert asr.active_spec.profile == EngineProfile.BALANCED
+    assert cpu_kwargs["device"] == "cpu" and cpu_kwargs["compute_type"] == "int8"
+    assert asr.active_spec is not None and asr.active_spec.profile == EngineProfile.BALANCED
 
     coordinator.start_or_resume()
     assert coordinator.process_next_chunk() is True
