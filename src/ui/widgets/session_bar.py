@@ -24,6 +24,8 @@ from src.ui.widgets._session_parts import (
 )
 
 __all__ = ["LiveMicPanel", "SessionBar", "SessionHeaderWidget"]
+_SUBTITLE_CPU = "Malayalam + English Legal Dictation · CPU-only · Zero Disk Transcripts"
+_SUBTITLE_GPU = "Malayalam + English Legal Dictation · Local GPU · Zero Disk Transcripts"
 
 
 class SessionHeaderWidget(QFrame):
@@ -43,10 +45,9 @@ class SessionHeaderWidget(QFrame):
         layout.setSpacing(6)
         self.offline_badge = self._build_top_row(layout)
         self.word_badge, self.session_badge, self.cpu_lag_badge = self._build_status_row(layout)
-        banner_parts = self._build_banner_area(layout)
-        self._banner_container, self.safety_banner = banner_parts[0], banner_parts[1]
-        self.dismiss_alert_btn, self.alert_guidance_label = banner_parts[2], banner_parts[3]
-        self.cpu_fallback_btn = banner_parts[4]
+        bp = self._build_banner_area(layout)
+        self._banner_container, self.safety_banner, self.dismiss_alert_btn = bp[0], bp[1], bp[2]
+        self.alert_guidance_label, self.cpu_fallback_btn = bp[3], bp[4]
 
     def _build_top_row(self, layout: QVBoxLayout) -> QLabel:
         top_row = QHBoxLayout()
@@ -54,10 +55,10 @@ class SessionHeaderWidget(QFrame):
         title_col.setSpacing(2)
         title_lbl = QLabel(APP_DISPLAY_NAME)
         title_lbl.setObjectName("app_title")
-        sub_lbl = QLabel("Malayalam + English Legal Dictation · CPU-only · Zero Disk Transcripts")
-        sub_lbl.setObjectName("app_subtitle")
+        self._subtitle_lbl = QLabel(_SUBTITLE_CPU)
+        self._subtitle_lbl.setObjectName("app_subtitle")
         title_col.addWidget(title_lbl)
-        title_col.addWidget(sub_lbl)
+        title_col.addWidget(self._subtitle_lbl)
         top_row.addLayout(title_col, 1)
 
         offline_badge = make_badge(OFFLINE_BADGE_TEXT, "offline_badge", "offline")
@@ -148,8 +149,10 @@ class SessionHeaderWidget(QFrame):
     def set_engine_status(self, status: str) -> None:
         """Update the runtime accelerator badge (verified GPU active or local CPU)."""
         text = status.strip() or OFFLINE_BADGE_TEXT
+        is_gpu = text.startswith("GPU ACTIVE")
         self.offline_badge.setText(text)
-        set_variant(self.offline_badge, "listening" if text.startswith("GPU ACTIVE") else "offline")
+        set_variant(self.offline_badge, "listening" if is_gpu else "offline")
+        self._subtitle_lbl.setText(_SUBTITLE_GPU if is_gpu else _SUBTITLE_CPU)
 
     def on_safety_alert(self, alert: SafetyAlert) -> None:
         """Display a non-blocking SafetyAlert banner with severity styling and guidance."""
@@ -172,12 +175,8 @@ class SessionHeaderWidget(QFrame):
         """Display a non-blocking alert banner with the requested severity style."""
         self.safety_banner.setText(message)
         set_variant(self.safety_banner, level)
-        if guidance:
-            self.alert_guidance_label.setText(guidance)
-            self.alert_guidance_label.show()
-        else:
-            self.alert_guidance_label.clear()
-            self.alert_guidance_label.hide()
+        self.alert_guidance_label.setText(guidance)
+        self.alert_guidance_label.setVisible(bool(guidance))
         self.cpu_fallback_btn.setVisible(show_cpu_fallback)
         self.safety_banner.show()
         self._banner_container.show()

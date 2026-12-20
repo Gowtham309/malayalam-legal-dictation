@@ -15,7 +15,7 @@ from src.app import workers
 from src.asr import OfflineWhisperEngine
 from src.audio import SileroOnnxVadRunner, SoundDeviceAudioSource, VadSegmenter
 from src.dictation import DictationCoordinator
-from src.domain import errors, models, ports
+from src.domain import enums, errors, models, ports
 from src.nlp import TextGlossaryProcessor
 from src.store import JsonConfigGlossaryStore
 from src.ui.dialogs.backup_dialog import BackupDialog
@@ -160,7 +160,11 @@ def _wire_runtime(
     coord_ref.append(coordinator)
     timer = workers.SessionTimerController(
         coordinator.poll_word_guard,
-        lambda: asr_worker.notify_chunk_available() if coordinator.queue_depth > 0 else None,
+        lambda: (
+            asr_worker.notify_chunk_available()
+            if coordinator.state == enums.SessionState.LISTENING and coordinator.queue_depth > 0
+            else None
+        ),
     )
     return asr_worker, audio_worker, view_proxy, coordinator, timer
 

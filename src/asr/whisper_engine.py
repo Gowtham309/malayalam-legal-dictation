@@ -1,6 +1,7 @@
 """Strictly offline speech-to-text engine backed by faster-whisper (CUDA/CPU)."""
 
 import logging
+import threading
 import time
 import unicodedata
 from collections.abc import Sequence
@@ -108,6 +109,26 @@ def _select_hotwords(glossary: Sequence[GlossaryEntry]) -> tuple[str | None, int
     return ", ".join(selected), len(selected)
 
 
+def _log_profile_loaded(
+    spec: ModelProfileSpec,
+    target: tuple[str, str],
+    cpu_threads: int,
+    started: float,
+) -> None:
+    device, compute_type = target
+    elapsed_ms = round((time.perf_counter() - started) * 1000)
+    LOGGER.info(
+        "asr_profile_loaded profile=%s dirname=%s device=%s compute_type=%s "
+        "cpu_threads=%d latency_ms=%d",
+        spec.profile.value,
+        spec.dirname,
+        device,
+        compute_type,
+        cpu_threads,
+        elapsed_ms,
+    )
+
+
 class OfflineWhisperEngine:
     """Offline SpeechTranscriberPort implementation using faster-whisper (CUDA or CPU)."""
 
@@ -118,6 +139,7 @@ class OfflineWhisperEngine:
     ) -> None:
         self._models_dir = models_dir
         self._custom_factory = model_factory
+        self._lock = threading.RLock()
         self._model: WhisperModelProtocol | None = None
         self._active_spec: ModelProfileSpec | None = None
         self._hotwords: str | None = None
@@ -135,22 +157,26 @@ class OfflineWhisperEngine:
     @property
     def is_loaded(self) -> bool:
         """Return whether an offline Whisper model profile is currently loaded."""
-        return self._model is not None and self._active_spec is not None
+        with self._lock:
+            return self._model is not None and self._active_spec is not None
 
     @property
     def active_spec(self) -> ModelProfileSpec | None:
         """Return the active pinned profile specification, if loaded."""
-        return self._active_spec
+        with self._lock:
+            return self._active_spec
 
     @property
     def hotwords(self) -> str | None:
         """Return the active hotwords string derived from the glossary."""
-        return self._hotwords
+        with self._lock:
+            return self._hotwords
 
     @property
     def accelerator_status(self) -> str:
         """Return verified runtime accelerator badge status."""
-        return self._accelerator_status
+        with self._lock:
+            return self._accelerator_status
 
     def load_profile(
         self,
@@ -168,32 +194,19 @@ class OfflineWhisperEngine:
         spec = get_profile_spec(profile)
         model_dir = self._models_dir / spec.dirname
         _validate_local_model_dir(model_dir, spec)
-        # Release prior model weights only after validating the target directory.
-        self._model = None
-        self._active_spec = None
-        self._gpu_verified = False
-        self._accelerator_status = OFFLINE_BADGE_TEXT
         target = self._resolve_execution_target(spec, force_cpu=force_cpu)
         started = time.perf_counter()
         model = self._create_model(model_dir, spec, cpu_threads, target)
-        device, compute_type = target
-        self._model = model
-        self._active_spec = spec
-        self._active_device = device
-        self._active_compute_type = compute_type
-        if device == "cuda":
-            self._gpu_label = detect_cuda_gpu_label()
-        elapsed_ms = round((time.perf_counter() - started) * 1000)
-        LOGGER.info(
-            "asr_profile_loaded profile=%s dirname=%s device=%s compute_type=%s "
-            "cpu_threads=%d latency_ms=%d",
-            spec.profile.value,
-            spec.dirname,
-            device,
-            compute_type,
-            cpu_threads,
-            elapsed_ms,
-        )
+        gpu_label = detect_cuda_gpu_label() if target[0] == "cuda" else None
+        with self._lock:
+            self._model = model
+            self._active_spec = spec
+            self._active_device, self._active_compute_type = target
+            if gpu_label is not None:
+                self._gpu_label = gpu_label
+            self._gpu_verified = False
+            self._accelerator_status = OFFLINE_BADGE_TEXT
+        _log_profile_loaded(spec, target, cpu_threads, started)
 
     def _resolve_execution_target(
         self, spec: ModelProfileSpec, *, force_cpu: bool
@@ -241,14 +254,16 @@ class OfflineWhisperEngine:
 
     def update_bias(self, glossary: Sequence[GlossaryEntry]) -> None:
         """Refresh hotwords from up to 60 canonical glossary terms in RAM."""
-        self._hotwords, term_count = _select_hotwords(glossary)
+        hotwords, term_count = _select_hotwords(glossary)
+        with self._lock:
+            self._hotwords = hotwords
         LOGGER.debug("asr_bias_updated term_count=%d", term_count)
 
     def transcribe(self, chunk: AudioChunk) -> str:
         """Transcribe an in-RAM 16 kHz float32 AudioChunk to Unicode NFC text."""
-        model = self._model
-        spec = self._active_spec
-        hotwords = self._hotwords
+        with self._lock:
+            model, spec = self._model, self._active_spec
+            hotwords, active_device = self._hotwords, self._active_device
         if model is None or spec is None:
             raise ModelLoadError(
                 "Offline speech model is not loaded. Load a profile before dictating.",
@@ -258,24 +273,17 @@ class OfflineWhisperEngine:
             return ""
         started = time.perf_counter()
         try:
-            text = decode_segments(
-                model,
-                spec,
-                chunk,
-                hotwords,
-                active_device=self._active_device,
-            )
+            text = decode_segments(model, spec, chunk, hotwords, active_device=active_device)
         except ModelLoadError:
-            self._gpu_verified = False
-            self._accelerator_status = OFFLINE_BADGE_TEXT
+            with self._lock:
+                if self._model is model:
+                    self._gpu_verified = False
+                    self._accelerator_status = OFFLINE_BADGE_TEXT
             raise
-        if self._active_device == "cuda":
-            self._gpu_verified = True
-            self._accelerator_status = f"GPU ACTIVE - {self._gpu_label}"
+        with self._lock:
+            if self._model is model and active_device == "cuda":
+                self._gpu_verified = True
+                self._accelerator_status = f"GPU ACTIVE - {self._gpu_label}"
         elapsed_ms = round((time.perf_counter() - started) * 1000)
-        LOGGER.debug(
-            "asr_transcribed seq_id=%d latency_ms=%d",
-            chunk.seq_id,
-            elapsed_ms,
-        )
+        LOGGER.debug("asr_transcribed seq_id=%d latency_ms=%d", chunk.seq_id, elapsed_ms)
         return text

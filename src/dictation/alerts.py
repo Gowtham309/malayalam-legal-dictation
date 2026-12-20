@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from src.domain.enums import AlertLevel, PauseReason
+from src.domain.enums import AlertLevel, PauseReason, SessionState
 from src.domain.errors import (
     AudioError,
     DomainError,
@@ -19,6 +19,7 @@ from src.domain.errors import (
     WordSelectionError,
 )
 from src.domain.models import SafetyAlert
+from src.domain.ports import StudioViewPort, WordTargetPort
 
 logger = logging.getLogger("src.dictation.coordinator")
 
@@ -143,3 +144,54 @@ def resolve_error_pause(
     """Return (pause_reason, SafetyAlert) for a DomainError with optional fallback."""
     reason = pause_reason_for_error(exc) or fallback_reason
     return reason, alert_for_error(exc, reason)
+
+
+def emit_state_alert(view: StudioViewPort, state: SessionState, alert: SafetyAlert) -> None:
+    """Log and forward a non-crashing SafetyAlert for the current session state."""
+    log_event(logging.WARNING, "session_alert", state=state.value, error_code=alert.code)
+    view.on_session_state(state, alert)
+
+
+def resolve_pause_alert(reason: PauseReason | None, alert: SafetyAlert | None) -> SafetyAlert:
+    """Return explicit SafetyAlert or derive one from a PauseReason."""
+    if alert is not None:
+        return alert
+    assert reason is not None
+    return alert_for_pause_reason(reason)
+
+
+def handle_ignored_pause(
+    view: StudioViewPort, state: SessionState, reason: PauseReason | None, alert: SafetyAlert
+) -> None:
+    """Log ignored pause transition and forward alert if triggered by ASR error."""
+    r_val = reason.value if reason is not None else "asr_error"
+    log_event(logging.DEBUG, "pause_ignored", state=state.value, reason=r_val)
+    if reason is None:
+        emit_state_alert(view, state, alert)
+
+
+def notify_engine_status(
+    view: StudioViewPort, current: str, last: str, *, force: bool = False
+) -> str:
+    """Notify view.on_engine_status when accelerator status changes or force=True."""
+    if (force or current != last) and callable(
+        on_status := getattr(view, "on_engine_status", None)
+    ):
+        on_status(current)
+    return current
+
+
+def notify_session_started(
+    view: StudioViewPort, word: WordTargetPort, prev_state: SessionState, warnings: list[str]
+) -> None:
+    """Emit state transition telemetry and UI updates on entering LISTENING."""
+    log_state_change(prev_state.value, SessionState.LISTENING.value)
+    view.on_session_state(SessionState.LISTENING, config_warning_alert(warnings))
+    view.on_undo_available(word.can_undo())
+
+
+def notify_session_stopped(view: StudioViewPort, prev_state: SessionState) -> None:
+    """Emit state transition telemetry and UI updates on entering STOPPED."""
+    log_state_change(prev_state.value, SessionState.STOPPED.value)
+    view.on_session_state(SessionState.STOPPED, None)
+    view.on_undo_available(False)

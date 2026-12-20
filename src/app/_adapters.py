@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-import inspect
 import logging
 import sys
+import threading
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, cast
 
 from PySide6.QtCore import QObject, Qt, Slot
 from PySide6.QtGui import QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import QMainWindow
 
 from src.app import workers
+from src.dictation.config_sync import load_asr_profile
 from src.domain import constants, enums, errors, models, ports
 from src.ui.theme import ensure_offscreen_fonts
 
@@ -89,17 +89,12 @@ class _ViewProxy:
             fn(status)
 
 
-class _ForceCpuTranscriber(Protocol):
-    def load_profile(
-        self, profile: enums.EngineProfile, cpu_threads: int, *, force_cpu: bool = False
-    ) -> None: ...
-
-
 class _CachedAsrAdapter:
     """Idempotent SpeechTranscriberPort proxy avoiding duplicate profile loads."""
 
     def __init__(self, inner: ports.SpeechTranscriberPort) -> None:
         self._inner = inner
+        self._lock = threading.Lock()
         self._loaded: tuple[enums.EngineProfile, int, bool] | None = None
 
     @property
@@ -115,24 +110,11 @@ class _CachedAsrAdapter:
         force_cpu: bool = False,
     ) -> None:
         desired = (profile, cpu_threads, force_cpu)
-        if self._loaded == desired:
-            return
-        if force_cpu:
-            try:
-                supports_force_cpu = (
-                    "force_cpu" in inspect.signature(self._inner.load_profile).parameters
-                )
-            except (TypeError, ValueError):
-                supports_force_cpu = False
-            if supports_force_cpu:
-                cast(_ForceCpuTranscriber, self._inner).load_profile(
-                    profile, cpu_threads, force_cpu=True
-                )
-            else:
-                self._inner.load_profile(profile, cpu_threads)
-        else:
-            self._inner.load_profile(profile, cpu_threads)
-        self._loaded = desired
+        with self._lock:
+            if self._loaded == desired:
+                return
+            load_asr_profile(self._inner, profile, cpu_threads, force_cpu=force_cpu)
+            self._loaded = desired
 
     def update_bias(self, glossary: Sequence[models.GlossaryEntry]) -> None:
         self._inner.update_bias(glossary)

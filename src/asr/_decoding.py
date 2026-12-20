@@ -17,7 +17,7 @@ from src.domain.models import AudioChunk
 
 LOGGER = logging.getLogger("src.asr.whisper_engine")
 _MAX_PROMPT_HOTWORDS_TOKENS = 180
-_MAX_NEW_TOKENS = 224
+_MAX_NEW_TOKENS = 384
 _REPETITION_PENALTY = 1.0
 _NO_REPEAT_NGRAM_SIZE = 12
 _MAX_NO_SPEECH_PROB = 0.7

@@ -15,6 +15,7 @@ from src.ui._studio_hwnds import _collect_whitelisted_hwnds, _PopupHwndFilter
 from src.ui._studio_layout import (
     _DEF_H,
     _DEF_W,
+    StudioPanels,
     apply_input_device_selection,
     build_manage_bar,
     build_studio_panels,
@@ -34,6 +35,60 @@ from src.ui.win32_style import apply_noactivate_toolbar
 
 _BACKUP_TIP_ON = "Export or import local presets and glossary backup"
 _BACKUP_TIP_OFF = "Backup / Restore is unavailable until configured"
+
+
+def _apply_formatting_to_panels(
+    panels: StudioPanels, fmt: FormattingState, warning: str | None
+) -> None:
+    panels.fmt.apply_formatting(fmt)
+    panels.toolbar.set_heading_active(fmt.heading_mode)
+    if warning:
+        panels.header.show_banner(warning, AlertLevel.WARNING.value)
+
+
+def _apply_session_to_panels(
+    panels: StudioPanels,
+    state: SessionState,
+    alert: SafetyAlert | None,
+    last_mic_warning: str | None,
+) -> tuple[bool, str | None]:
+    has_alert = alert is not None
+    if alert is not None:
+        last_mic_warning = alert.message if alert.code == "mic_unavailable" else None
+    panels.header.set_session_state(state, alert)
+    if state is SessionState.IDLE and alert is None and last_mic_warning is not None:
+        panels.header.show_banner(last_mic_warning, AlertLevel.WARNING.value)
+    panels.mic.set_session_state(state)
+    return has_alert, last_mic_warning
+
+
+def _run_modal_dialog(dialog: QtWidgets.QDialog, popup_filter: _PopupHwndFilter) -> None:
+    try:
+        dialog.exec()
+    finally:
+        dialog.deleteLater()
+        popup_filter.schedule_flush()
+
+
+def _refresh_panels_from_store(
+    targets: tuple[ConfigStorePort, DictationControllerPort, StudioPanels],
+    last_mic_warning: str | None,
+    *,
+    apply_formatting: bool = False,
+    presets_override: list[LayoutPreset] | None = None,
+) -> str | None:
+    store, controller, panels = targets
+    loaded = refresh_store_and_devices(
+        store, controller, panels, last_mic_warning, presets_override
+    )
+    if loaded is None:
+        return last_mic_warning
+    settings, warnings, updated_warning = loaded
+    if apply_formatting:
+        _apply_formatting_to_panels(panels, settings.formatting, warnings[0] if warnings else None)
+    elif warnings:
+        panels.header.show_banner(warnings[0], AlertLevel.WARNING.value)
+    return updated_warning
 
 
 class StudioMainWindow(QtWidgets.QMainWindow):
@@ -102,16 +157,12 @@ class StudioMainWindow(QtWidgets.QMainWindow):
     def _refresh_from_store(
         self, *, apply_formatting: bool = False, presets_override: list[LayoutPreset] | None = None
     ) -> None:
-        loaded = refresh_store_and_devices(
-            self._store, self._controller, self._panels, self._last_mic_warning, presets_override
+        self._last_mic_warning = _refresh_panels_from_store(
+            (self._store, self._controller, self._panels),
+            self._last_mic_warning,
+            apply_formatting=apply_formatting,
+            presets_override=presets_override,
         )
-        if loaded is None:
-            return
-        settings, warnings, self._last_mic_warning = loaded
-        if apply_formatting:
-            self._apply_formatting_changed(settings.formatting, warnings[0] if warnings else None)
-        elif warnings:
-            self._header.show_banner(warnings[0], AlertLevel.WARNING.value)
 
     def set_backup_opener(self, opener: Callable[[QtWidgets.QWidget], None] | None) -> None:
         """Attach or clear the Backup / Restore dialog opener callback."""
@@ -123,13 +174,13 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         """Open the modal legal layout presets management dialog."""
         dialog = PresetsDialog(self._store, self)
         dialog.presets_changed.connect(self._on_presets_changed)
-        self._run_dialog(dialog)
+        _run_modal_dialog(dialog, self._popup_filter)
 
     def open_glossary_dialog(self) -> None:
         """Open the modal bilingual legal glossary management dialog."""
         dialog = GlossaryDialog(self._store, self)
         dialog.glossary_changed.connect(self._on_glossary_changed)
-        self._run_dialog(dialog)
+        _run_modal_dialog(dialog, self._popup_filter)
 
     def open_backup_dialog(self) -> None:
         """Open the Backup / Restore dialog if an opener callback is wired."""
@@ -137,13 +188,6 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             self._on_open_backup(self)
             self._refresh_from_store(apply_formatting=False)
             reload_controller_config(self._controller, self._header)
-            self._popup_filter.schedule_flush()
-
-    def _run_dialog(self, dialog: QtWidgets.QDialog) -> None:
-        try:
-            dialog.exec()
-        finally:
-            dialog.deleteLater()
             self._popup_filter.schedule_flush()
 
     def _on_presets_changed(self, presets: list[LayoutPreset]) -> None:
@@ -228,16 +272,11 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self._engine_status_sig.emit(status)
 
     def _apply_session_state(self, state: SessionState, alert: SafetyAlert | None) -> None:
-        if alert is not None:
+        has_alert, self._last_mic_warning = _apply_session_to_panels(
+            self._panels, state, alert, self._last_mic_warning
+        )
+        if has_alert:
             self._alert_seq += 1
-            self._last_mic_warning = alert.message if alert.code == "mic_unavailable" else None
-        self._header.set_session_state(state, alert)
-        if state is SessionState.IDLE and alert is None and self._last_mic_warning is not None:
-            self._header.show_banner(self._last_mic_warning, AlertLevel.WARNING.value)
-        self._mic_panel.set_session_state(state)
 
     def _apply_formatting_changed(self, fmt: FormattingState, warning: str | None) -> None:
-        self._fmt_panel.apply_formatting(fmt)
-        self._toolbar_panel.set_heading_active(fmt.heading_mode)
-        if warning:
-            self._header.show_banner(warning, AlertLevel.WARNING.value)
+        _apply_formatting_to_panels(self._panels, fmt, warning)

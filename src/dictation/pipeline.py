@@ -7,11 +7,11 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from src.dictation.alerts import UNSAFE_WORD_PAUSE_REASONS, log_event
+from src.dictation.alerts import UNSAFE_WORD_PAUSE_REASONS, log_event, log_state_change
 from src.dictation.chunk_queue import BoundedChunkQueue
 from src.domain.enums import PauseReason, SessionState
 from src.domain.errors import DomainError, ModelLoadError
-from src.domain.models import AudioChunk, FormattingState, ProcessedOutput
+from src.domain.models import AudioChunk, FormattingState, ProcessedOutput, SafetyAlert
 from src.domain.ports import (
     AudioSourcePort,
     SpeechTranscriberPort,
@@ -79,13 +79,12 @@ class ChunkPipeline:
         log_event(logging.DEBUG, "chunk_queued", seq_id=chunk.seq_id, queue_depth=res.queue_depth)
 
     def process_next(self) -> bool:
-        """Pop oldest queued chunk and run ASR -> NLP -> Word; return False if empty."""
+        """Pop oldest queued chunk and run ASR -> NLP -> Word; return False if empty or failed."""
         with self._pipeline_lock:
             if (item := self._queue.pop_oldest()) is None:
                 return False
             chunk, enqueued_at = item
-            self._run_chunk(chunk, enqueued_at)
-            return True
+            return self._run_chunk(chunk, enqueued_at)
 
     def process_chunk(self, chunk: AudioChunk) -> None:
         """Transcribe one RAM chunk, normalize/parse commands, and insert into Word."""
@@ -186,16 +185,33 @@ def finalize_pause_audio(
     audio: AudioSourcePort,
     pipeline: ChunkPipeline,
     view: StudioViewPort,
-    reason: PauseReason,
+    reason: PauseReason | None,
 ) -> None:
-    """Flush or discard queued audio on pause depending on Word safety reason."""
+    """Flush, requeue, or discard queued audio on pause depending on pause reason."""
     flushed = safe_stop_and_flush(audio)
-    if reason in UNSAFE_WORD_PAUSE_REASONS:
+    if reason is None:
+        if flushed is not None:
+            pipeline.enqueue(flushed)
+    elif reason in UNSAFE_WORD_PAUSE_REASONS:
         if pipeline.clear():
             view.on_cpu_lag(False, 0, 0)
         audio.discard_buffers()
     else:
         pipeline.drain(flushed)
+
+
+def complete_pause_transition(
+    ports: tuple[AudioSourcePort, ChunkPipeline, WordTargetPort, StudioViewPort],
+    prev_state: SessionState,
+    reason: PauseReason | None,
+    alert: SafetyAlert,
+) -> None:
+    """Finish PAUSED transition: flush/discard audio, log state change, and update view."""
+    audio, pipeline, word, view = ports
+    finalize_pause_audio(audio, pipeline, view, reason)
+    log_state_change(prev_state.value, SessionState.PAUSED.value, reason)
+    view.on_session_state(SessionState.PAUSED, alert)
+    view.on_undo_available(word.can_undo())
 
 
 def stop_and_clear_session(

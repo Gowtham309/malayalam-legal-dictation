@@ -5,7 +5,12 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
-from src.dictation.alerts import alert_for_error, log_event
+from src.dictation.alerts import (
+    alert_for_error,
+    alert_for_pause_reason,
+    log_event,
+    resolve_error_pause,
+)
 from src.domain.enums import PauseReason, VoiceCommand
 from src.domain.errors import DomainError, UndoConflictError
 from src.domain.models import FormattingState, SafetyAlert
@@ -32,6 +37,16 @@ class WordActionHandler:
         """Sync whitelisted HWNDs and check Word guard."""
         self._word.set_whitelisted_hwnds(self._view.get_whitelisted_hwnds())
         return self._word.check_guard()
+
+    def poll_guard(self, on_pause: Callable[[PauseReason, SafetyAlert], None]) -> None:
+        """Check Word guard while listening and invoke on_pause on block or Word error."""
+        try:
+            if (reason := self.check_guard()) is not None:
+                on_pause(reason, alert_for_pause_reason(reason))
+        except DomainError as exc:
+            reason, alert = resolve_error_pause(exc, PauseReason.WORD_CLOSED)
+            if reason is not None:
+                on_pause(reason, alert)
 
     def trigger_command(
         self,
