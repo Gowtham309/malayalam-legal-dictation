@@ -100,6 +100,7 @@ def test_default_factory_initializes_whisper_model_local_files_only_int8(
         captured.append((args, dict(kwargs)))
         return stub_model
 
+    monkeypatch.setattr("ctranslate2.get_cuda_device_count", lambda: 0)
     monkeypatch.setattr("src.asr.whisper_engine.WhisperModel", _fake_whisper_ctor)
     engine = OfflineWhisperEngine(tmp_path)
     engine.load_profile(EngineProfile.BALANCED, cpu_threads=DEFAULT_THREADS)

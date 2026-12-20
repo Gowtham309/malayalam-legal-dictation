@@ -11,7 +11,7 @@ from pytestqt.qtbot import QtBot
 
 from src.domain.constants import OFFLINE_BADGE_TEXT
 from src.domain.enums import AlertLevel, EngineProfile, PauseReason, SessionState, VoiceCommand
-from src.domain.errors import AudioError, MicUnavailableError
+from src.domain.errors import AudioError, MicUnavailableError, ModelLoadError
 from src.domain.models import AppSettings, FormattingState, SafetyAlert
 from src.ui.studio_window import StudioMainWindow
 from src.ui.widgets.session_bar import LiveMicPanel, SessionBar, SessionHeaderWidget
@@ -24,6 +24,7 @@ _HIGH_RMS_PCT = 75
 _LAG_QUEUE_DEPTH = 3
 _LAG_LATENCY_MS = 3500
 _FULL_PCT = 100
+_EXPECTED_FALLBACK_CALLS = 2
 
 
 def _build_session_bar(qtbot: QtBot) -> SessionBar:
@@ -385,3 +386,62 @@ def test_studio_window_input_mic_popup_whitelisted_by_popup_filter(qtbot: QtBot)
     qtbot.waitUntil(lambda: any(popup_hwnd in batch for batch in emitted_batches), timeout=2000)
     assert popup_hwnd in window.get_whitelisted_hwnds()
     mic_panel.input_device_combo.hidePopup()
+
+
+class _FakeGpuFallbackController(_FakeMicController):
+    def __init__(self, store: FakeConfigStore) -> None:
+        super().__init__(store)
+        self.fallback_calls = 0
+        self.fallback_error: ModelLoadError | None = None
+
+    def fallback_to_cpu(self) -> None:
+        self.fallback_calls += 1
+        if self.fallback_error is not None:
+            raise self.fallback_error
+
+
+def test_studio_window_displays_gpu_active_badge_and_wires_cpu_fallback_button(
+    qtbot: QtBot,
+) -> None:
+    """StudioMainWindow shows verified GPU badge and wires Use CPU Fallback on GPU error."""
+    store = FakeConfigStore()
+    controller = _FakeGpuFallbackController(store)
+    window = StudioMainWindow(controller, store)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+
+    header = window.findChild(SessionHeaderWidget)
+    assert header is not None
+    assert header.offline_badge.text() == OFFLINE_BADGE_TEXT
+    assert not header.cpu_fallback_btn.isVisible()
+
+    window.on_engine_status("GPU ACTIVE - NVIDIA RTX 2050")
+    qtbot.waitUntil(lambda: header.offline_badge.text() == "GPU ACTIVE - NVIDIA RTX 2050")
+
+    gpu_alert = SafetyAlert(
+        level=AlertLevel.ERROR,
+        code="gpu_inference_failed",
+        message="CUDA inference failed. Click Use CPU Fallback to continue on CPU.",
+    )
+    window.on_session_state(SessionState.PAUSED, gpu_alert)
+    qtbot.waitUntil(header.cpu_fallback_btn.isVisible)
+    assert header.safety_banner.isVisible()
+    assert "CUDA inference failed" in header.safety_banner.text()
+    assert header.cpu_fallback_btn.text() == "Use CPU Fallback"
+
+    qtbot.mouseClick(header.cpu_fallback_btn, Qt.MouseButton.LeftButton)
+    assert controller.fallback_calls == 1
+
+    controller.fallback_error = ModelLoadError("CPU model failed to load.", code="model_corrupt")
+    qtbot.mouseClick(header.cpu_fallback_btn, Qt.MouseButton.LeftButton)
+    assert controller.fallback_calls == _EXPECTED_FALLBACK_CALLS
+    assert "CPU model failed to load." in header.safety_banner.text()
+
+    window.on_engine_status("")
+    qtbot.waitUntil(lambda: header.offline_badge.text() == OFFLINE_BADGE_TEXT)
+    window.on_session_state(
+        SessionState.PAUSED,
+        SafetyAlert(level=AlertLevel.WARNING, code="user_click", message="Paused."),
+    )
+    qtbot.waitUntil(lambda: not header.cpu_fallback_btn.isVisible())
