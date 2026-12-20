@@ -19,6 +19,7 @@ MAX_ID_LEN = 128
 MAX_PRESET_NAME_LEN = 128
 MAX_FONT_NAME_LEN = 128
 MAX_GLOSSARY_TEXT_LEN = 256
+MAX_INPUT_DEVICE_NAME_LEN = 256
 MAX_SPOKEN_VARIANTS = 50
 MIN_FONT_SIZE_PT = 4.0
 MAX_FONT_SIZE_PT = 144.0
@@ -88,6 +89,15 @@ def validate_formatting_state(fmt: FormattingState) -> FormattingState:
     )
 
 
+def _validate_optional_device_name(device_name: str | None) -> str | None:
+    if device_name is None:
+        return None
+    cleaned = normalize_unicode_text(device_name)
+    if not cleaned:
+        return None
+    return _validate_text_field(cleaned, "Input device name", MAX_INPUT_DEVICE_NAME_LEN)
+
+
 def validate_app_settings(settings: AppSettings) -> AppSettings:
     """Validate and normalize persisted Studio application settings."""
     preset_id = _validate_text_field(settings.active_preset_id, "Active preset ID", MAX_ID_LEN)
@@ -97,6 +107,7 @@ def validate_app_settings(settings: AppSettings) -> AppSettings:
         update={
             "active_preset_id": preset_id,
             "formatting": validate_formatting_state(settings.formatting),
+            "input_device_name": _validate_optional_device_name(settings.input_device_name),
         }
     )
 

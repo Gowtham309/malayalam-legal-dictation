@@ -20,6 +20,8 @@ class FakeAudioSource:
 
     def __init__(self, devices: list[str] | None = None) -> None:
         self.devices: list[str] = ["Fake USB Mic"] if devices is None else devices
+        self.selected_device: str | None = None
+        self.selected_history: list[str | None] = []
         self.started = False
         self.discarded = False
         self.flush_chunk: AudioChunk | None = None
@@ -29,6 +31,10 @@ class FakeAudioSource:
 
     def list_input_devices(self) -> list[str]:
         return list(self.devices)
+
+    def select_input_device(self, device_name: str | None) -> None:
+        self.selected_device = device_name
+        self.selected_history.append(device_name)
 
     def start(
         self,

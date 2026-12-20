@@ -1,6 +1,7 @@
 """Pure domain models, volatile RAM contracts, and environment settings."""
 
 import os
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -159,6 +160,15 @@ class AppSettings(_StrictModel):
     cpu_threads: int = Field(default=DEFAULT_CPU_THREADS, ge=1)
     active_preset_id: str = DEFAULT_ACTIVE_PRESET_ID
     formatting: FormattingState = Field(default_factory=FormattingState)
+    input_device_name: str | None = None
+
+    @field_validator("input_device_name", mode="before")
+    @classmethod
+    def _normalize_input_device_name(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = unicodedata.normalize("NFC", value).strip()
+            return stripped or None
+        return value
 
 
 class SafetyAlert(_StrictModel):

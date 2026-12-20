@@ -101,11 +101,13 @@ class FakeStudioView:
 class FakeDictationController:
     """In-memory DictationControllerPort fake."""
 
-    def __init__(self) -> None:
+    def __init__(self, devices: list[str] | None = None) -> None:
         self.actions: list[str] = []
         self.commands: list[VoiceCommand] = []
         self.formatting_updates: list[FormattingState] = []
         self.applied_preset_ids: list[str] = []
+        self.devices: list[str] = ["Fake USB Mic"] if devices is None else list(devices)
+        self.selected_devices: list[str | None] = []
         self.state = SessionState.IDLE
         self.view: FakeStudioView | None = None
 
@@ -128,6 +130,12 @@ class FakeDictationController:
         self.state = SessionState.STOPPED
         if self.view is not None:
             self.view.on_session_state(self.state, None)
+
+    def list_input_devices(self) -> list[str]:
+        return list(self.devices)
+
+    def select_input_device(self, device_name: str | None) -> None:
+        self.selected_devices.append(device_name)
 
     def trigger_command(self, cmd: VoiceCommand) -> None:
         self.commands.append(cmd)

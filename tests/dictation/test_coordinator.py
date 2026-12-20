@@ -125,10 +125,16 @@ class _FailingWordTarget(FakeWordTarget):
 
 class _FailingAudioSource(FakeAudioSource):
     def __init__(self) -> None:
-        super().__init__()
+        super().__init__(devices=["Built-in Mic", "USB Headset Mic"])
         self.start_error: DomainError | None = None
         self.flush_error: DomainError | None = None
         self.stop_flush_calls = 0
+        self.selected_device: str | None = None
+        self.selected_history: list[str | None] = []
+
+    def select_input_device(self, device_name: str | None) -> None:
+        self.selected_device = device_name
+        self.selected_history.append(device_name)
 
     def start(self, on_chunk: object, on_level: object, on_error: object) -> None:
         if self.start_error is not None:
@@ -865,3 +871,68 @@ def test_coordinator_start_surfaces_config_warnings_and_apply_preset_save_error(
     assert save_alert.level is AlertLevel.ERROR
     assert save_alert.code == "backup_error"
     assert view.formatting_events[-1][0].malayalam_font != ""
+
+
+def test_coordinator_syncs_input_device_on_reload_and_start_and_alerts_missing_mic(
+    starter_presets: list[LayoutPreset], starter_glossary: list[GlossaryEntry]
+) -> None:
+    """Coordinator syncs settings.input_device_name to AudioSourcePort and alerts missing mic."""
+    coord, audio, _asr, _nlp, _word, store, view = _make_coordinator(
+        starter_presets, starter_glossary
+    )
+    assert coord.list_input_devices() == ["Built-in Mic", "USB Headset Mic"]
+
+    store.settings = AppSettings(input_device_name="USB Headset Mic")
+    coord.reload_config()
+    assert audio.selected_device == "USB Headset Mic"
+
+    audio.start_error = MicUnavailableError("Selected microphone 'USB Headset Mic' is unavailable.")
+    coord.start_or_resume()
+    assert coord.state is SessionState.IDLE
+    assert audio.selected_history[-1] == "USB Headset Mic"
+    assert view.state_events[-1][1] is not None
+    assert view.state_events[-1][1].level is AlertLevel.ERROR
+    assert view.state_events[-1][1].code == "mic_unavailable"
+    assert "USB Headset Mic" in view.state_events[-1][1].message
+
+
+def test_coordinator_select_input_device_persists_and_refuses_while_listening(
+    starter_presets: list[LayoutPreset], starter_glossary: list[GlossaryEntry]
+) -> None:
+    """select_input_device persists valid changes when idle/paused and refuses while LISTENING."""
+    coord, audio, _asr, _nlp, _word, store, view = _make_coordinator(
+        starter_presets, starter_glossary
+    )
+
+    coord.select_input_device("  USB Headset Mic  ")
+    assert store.settings.input_device_name == "USB Headset Mic"
+    assert audio.selected_device == "USB Headset Mic"
+
+    coord.select_input_device("   ")
+    assert store.settings.input_device_name is None
+    assert audio.selected_device is None
+
+    coord.start_or_resume()
+    assert coord.state is SessionState.LISTENING
+    coord.select_input_device("USB Headset Mic")
+    assert coord.state is SessionState.LISTENING
+    assert store.settings.input_device_name is None
+    assert audio.selected_device is None
+    last_state, last_alert = view.state_events[-1]
+    assert last_state is SessionState.LISTENING
+    assert last_alert is not None
+    assert last_alert.level is AlertLevel.WARNING
+    assert last_alert.code == "mic_switch_while_listening"
+
+    coord.pause()
+    assert coord.state is SessionState.PAUSED
+    coord.select_input_device("USB Headset Mic")
+    assert store.settings.input_device_name == "USB Headset Mic"
+    assert audio.selected_device == "USB Headset Mic"
+
+    store.save_error = BackupError("Settings file read-only")
+    coord.select_input_device("Built-in Mic")
+    assert store.settings.input_device_name == "USB Headset Mic"
+    assert audio.selected_device == "USB Headset Mic"
+    assert view.state_events[-1][1] is not None
+    assert view.state_events[-1][1].code == "backup_error"

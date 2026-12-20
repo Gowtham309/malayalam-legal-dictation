@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import unicodedata
 from collections.abc import Callable
 
 from src.dictation.alerts import alert_for_error, log_event
@@ -11,12 +12,19 @@ from src.domain.enums import AlertLevel, EngineProfile, SessionState
 from src.domain.errors import DomainError
 from src.domain.models import AppSettings, FormattingState, LayoutPreset, SafetyAlert
 from src.domain.ports import (
+    AudioSourcePort,
     ConfigStorePort,
     SpeechTranscriberPort,
     StudioViewPort,
     TextProcessorPort,
     WordTargetPort,
 )
+
+
+def _normalize_device_name(device_name: str | None) -> str | None:
+    if device_name is None:
+        return None
+    return unicodedata.normalize("NFC", device_name).strip() or None
 
 
 class ConfigFormattingSync:
@@ -44,13 +52,20 @@ class ConfigFormattingSync:
         with self._lock:
             return self._formatting
 
-    def reload(self, state: SessionState) -> list[str]:
-        """Load settings, presets, and glossary from store and refresh ASR/NLP."""
+    @property
+    def input_device_name(self) -> str | None:
+        with self._lock:
+            return self._settings.input_device_name
+
+    def reload(self, state: SessionState, audio: AudioSourcePort | None = None) -> list[str]:
+        """Load settings, presets, and glossary from store and refresh ASR/NLP/audio."""
         settings, presets, glossary, warnings = self._store.load_all()
         with self._lock:
             self._settings, self._presets = settings, list(presets)
             if state == SessionState.IDLE:
                 self._formatting = settings.formatting
+        if audio is not None and state != SessionState.LISTENING:
+            audio.select_input_device(settings.input_device_name)
         self._nlp.set_glossary(glossary)
         self._asr.update_bias(glossary)
         desired = (settings.engine_profile, settings.cpu_threads)
@@ -59,6 +74,27 @@ class ConfigFormattingSync:
             self._loaded_profile = desired
         log_event(logging.INFO, "config_reloaded", presets=len(presets), glossary=len(glossary))
         return warnings
+
+    def update_input_device(
+        self,
+        device_name: str | None,
+        audio: AudioSourcePort,
+        on_save_error: Callable[[DomainError], None],
+    ) -> None:
+        """Normalize, persist, and sync the selected input microphone device name."""
+        normalized = _normalize_device_name(device_name)
+        with self._lock:
+            updated = self._settings.model_copy(update={"input_device_name": normalized})
+        try:
+            self._store.save_settings(updated)
+        except DomainError as exc:
+            log_event(logging.ERROR, "settings_save_error", error_code=exc.code)
+            on_save_error(exc)
+            return
+        with self._lock:
+            self._settings = updated
+        audio.select_input_device(normalized)
+        log_event(logging.INFO, "input_device_updated", system_default=normalized is None)
 
     def update_formatting(
         self, fmt: FormattingState, on_save_error: Callable[[DomainError], None]
