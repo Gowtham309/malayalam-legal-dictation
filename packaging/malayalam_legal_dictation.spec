@@ -1,12 +1,20 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller --onedir --noconsole specification for Malayalam Legal Dictation Studio."""
 
+import importlib.util
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
 ROOT_DIR = Path(SPECPATH).resolve().parent  # noqa: F821
 APP_NAME = "MalayalamLegalDictation"
+
+
+def _collect_optional_libs(package_name: str) -> list[tuple[str, str]]:
+    if importlib.util.find_spec(package_name) is None:
+        return []
+    return collect_dynamic_libs(package_name)
+
 
 datas = [
     (str(ROOT_DIR / "assets" / "defaults" / "*.json"), "assets/defaults"),
@@ -18,6 +26,8 @@ datas = [
 binaries = [
     *collect_dynamic_libs("ctranslate2"),
     *collect_dynamic_libs("onnxruntime"),
+    *_collect_optional_libs("nvidia.cublas"),
+    *_collect_optional_libs("nvidia.cuda_nvrtc"),
 ]
 
 hiddenimports = [

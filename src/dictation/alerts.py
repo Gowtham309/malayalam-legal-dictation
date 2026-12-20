@@ -125,6 +125,18 @@ def alert_for_error(exc: DomainError, pause_reason: PauseReason | None = None) -
     )
 
 
+def config_warning_alert(warnings: list[str]) -> SafetyAlert | None:
+    """Translate config/store recovery warnings into a non-blocking SafetyAlert."""
+    if not warnings:
+        return None
+    log_event(logging.WARNING, "config_recovery_warning", warning_count=len(warnings))
+    return SafetyAlert(
+        level=AlertLevel.WARNING,
+        code="config_recovery_warning",
+        message="; ".join(warnings),
+    )
+
+
 def resolve_error_pause(
     exc: DomainError, fallback_reason: PauseReason | None = None
 ) -> tuple[PauseReason | None, SafetyAlert]:

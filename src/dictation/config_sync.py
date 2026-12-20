@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
+import os
 import threading
 import unicodedata
 from collections.abc import Callable
+from typing import Protocol, cast
 
 from src.dictation.alerts import alert_for_error, log_event
+from src.domain.constants import DEFAULT_CPU_THREADS, OFFLINE_BADGE_TEXT
 from src.domain.enums import AlertLevel, EngineProfile, SessionState
 from src.domain.errors import DomainError
 from src.domain.models import AppSettings, FormattingState, LayoutPreset, SafetyAlert
@@ -19,6 +23,32 @@ from src.domain.ports import (
     TextProcessorPort,
     WordTargetPort,
 )
+
+_FALLBACK_MAX_CPU_THREADS = 8
+
+
+class _ForceCpuLoader(Protocol):
+    def load_profile(
+        self, profile: EngineProfile, cpu_threads: int, *, force_cpu: bool = False
+    ) -> None: ...
+
+
+def _load_asr_profile(
+    asr: SpeechTranscriberPort,
+    profile: EngineProfile,
+    cpu_threads: int,
+    *,
+    force_cpu: bool = False,
+) -> None:
+    if force_cpu:
+        try:
+            supports_force_cpu = "force_cpu" in inspect.signature(asr.load_profile).parameters
+        except (TypeError, ValueError):
+            supports_force_cpu = False
+        if supports_force_cpu:
+            cast(_ForceCpuLoader, asr).load_profile(profile, cpu_threads, force_cpu=True)
+            return
+    asr.load_profile(profile, cpu_threads)
 
 
 def _normalize_device_name(device_name: str | None) -> str | None:
@@ -46,6 +76,13 @@ class ConfigFormattingSync:
         self._formatting = self._settings.formatting
         self._presets: list[LayoutPreset] = []
         self._loaded_profile: tuple[EngineProfile, int] | None = None
+        self._force_cpu = False
+
+    @property
+    def engine_status(self) -> str:
+        """Return verified runtime ASR accelerator status string."""
+        status = getattr(self._asr, "accelerator_status", OFFLINE_BADGE_TEXT)
+        return status if isinstance(status, str) and status else OFFLINE_BADGE_TEXT
 
     @property
     def formatting(self) -> FormattingState:
@@ -70,10 +107,39 @@ class ConfigFormattingSync:
         self._asr.update_bias(glossary)
         desired = (settings.engine_profile, settings.cpu_threads)
         if self._loaded_profile != desired:
-            self._asr.load_profile(*desired)
+            if self._force_cpu and settings.engine_profile == EngineProfile.BALANCED:
+                threads = max(
+                    settings.cpu_threads,
+                    min(_FALLBACK_MAX_CPU_THREADS, os.cpu_count() or DEFAULT_CPU_THREADS),
+                )
+                _load_asr_profile(self._asr, EngineProfile.BALANCED, threads, force_cpu=True)
+            else:
+                self._force_cpu = False
+                _load_asr_profile(self._asr, *desired, force_cpu=False)
             self._loaded_profile = desired
         log_event(logging.INFO, "config_reloaded", presets=len(presets), glossary=len(glossary))
         return warnings
+
+    def fallback_to_cpu(self) -> None:
+        """Reload BALANCED (large-v3-turbo-ct2) on CPU int8 and keep it active."""
+        with self._lock:
+            threads = max(
+                self._settings.cpu_threads,
+                min(_FALLBACK_MAX_CPU_THREADS, os.cpu_count() or DEFAULT_CPU_THREADS),
+            )
+            if self._settings.engine_profile != EngineProfile.BALANCED:
+                self._settings = self._settings.model_copy(
+                    update={"engine_profile": EngineProfile.BALANCED}
+                )
+        _load_asr_profile(self._asr, EngineProfile.BALANCED, threads, force_cpu=True)
+        self._force_cpu = True
+        self._loaded_profile = (EngineProfile.BALANCED, self._settings.cpu_threads)
+        log_event(
+            logging.INFO,
+            "asr_cpu_fallback_loaded",
+            profile=EngineProfile.BALANCED.value,
+            cpu_threads=threads,
+        )
 
     def update_input_device(
         self,

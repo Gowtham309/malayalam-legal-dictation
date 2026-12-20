@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 import sys
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol, cast
 
 from PySide6.QtCore import QObject, Qt, Slot
 from PySide6.QtGui import QFontDatabase, QGuiApplication
@@ -82,19 +84,54 @@ class _ViewProxy:
         if self._target:
             self._target.on_formatting_changed(fmt, warning)
 
+    def on_engine_status(self, status: str) -> None:
+        if self._target and callable(fn := getattr(self._target, "on_engine_status", None)):
+            fn(status)
+
+
+class _ForceCpuTranscriber(Protocol):
+    def load_profile(
+        self, profile: enums.EngineProfile, cpu_threads: int, *, force_cpu: bool = False
+    ) -> None: ...
+
 
 class _CachedAsrAdapter:
     """Idempotent SpeechTranscriberPort proxy avoiding duplicate profile loads."""
 
     def __init__(self, inner: ports.SpeechTranscriberPort) -> None:
         self._inner = inner
-        self._loaded: tuple[enums.EngineProfile, int] | None = None
+        self._loaded: tuple[enums.EngineProfile, int, bool] | None = None
 
-    def load_profile(self, profile: enums.EngineProfile, cpu_threads: int) -> None:
-        desired = (profile, cpu_threads)
+    @property
+    def accelerator_status(self) -> str:
+        status = getattr(self._inner, "accelerator_status", constants.OFFLINE_BADGE_TEXT)
+        return status if isinstance(status, str) and status else constants.OFFLINE_BADGE_TEXT
+
+    def load_profile(
+        self,
+        profile: enums.EngineProfile,
+        cpu_threads: int,
+        *,
+        force_cpu: bool = False,
+    ) -> None:
+        desired = (profile, cpu_threads, force_cpu)
         if self._loaded == desired:
             return
-        self._inner.load_profile(profile, cpu_threads)
+        if force_cpu:
+            try:
+                supports_force_cpu = (
+                    "force_cpu" in inspect.signature(self._inner.load_profile).parameters
+                )
+            except (TypeError, ValueError):
+                supports_force_cpu = False
+            if supports_force_cpu:
+                cast(_ForceCpuTranscriber, self._inner).load_profile(
+                    profile, cpu_threads, force_cpu=True
+                )
+            else:
+                self._inner.load_profile(profile, cpu_threads)
+        else:
+            self._inner.load_profile(profile, cpu_threads)
         self._loaded = desired
 
     def update_bias(self, glossary: Sequence[models.GlossaryEntry]) -> None:
@@ -188,6 +225,18 @@ def cleanup_startup(
             stack.callback(timer_controller.shutdown)
         if isinstance(view, QMainWindow):
             stack.callback(view.close)
+
+
+def sync_initial_view(view: ports.StudioViewPort, p: _ResolvedPorts, can_undo: bool) -> None:
+    """Sync initial session state, formatting, verified engine status, and undo state."""
+    if p.startup_alert is None:
+        view.on_session_state(enums.SessionState.IDLE, None)
+    view.on_formatting_changed(p.formatting, p.warnings[0] if p.warnings else None)
+    if p.startup_alert is not None:
+        view.on_session_state(enums.SessionState.IDLE, p.startup_alert)
+    if callable(on_status := getattr(view, "on_engine_status", None)):
+        on_status(getattr(p.asr, "accelerator_status", constants.OFFLINE_BADGE_TEXT))
+    view.on_undo_available(can_undo)
 
 
 def init_asr_audio(

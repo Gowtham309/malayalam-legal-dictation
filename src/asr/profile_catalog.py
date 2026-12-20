@@ -9,7 +9,7 @@ from src.domain.errors import ModelLoadError
 
 LEGAL_INITIAL_PROMPT_VERSION = "1.0.0"
 
-_RAW_LEGAL_INITIAL_PROMPT = "High Court, Writ Petition, Affidavit, CrPC, BNS, ഹർജി, വക്കാലത്ത്, കോടതി."
+_RAW_LEGAL_INITIAL_PROMPT = "ഹർജി, വക്കാലത്ത്, കോടതി. High Court, Writ Petition, Affidavit, CrPC, BNS."
 LEGAL_INITIAL_PROMPT = unicodedata.normalize("NFC", _RAW_LEGAL_INITIAL_PROMPT)
 
 REQUIRED_MODEL_FILES: tuple[str, ...] = ("config.json", "model.bin", "tokenizer.json")

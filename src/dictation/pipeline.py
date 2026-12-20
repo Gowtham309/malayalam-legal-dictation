@@ -7,12 +7,13 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from src.dictation.alerts import log_event
+from src.dictation.alerts import UNSAFE_WORD_PAUSE_REASONS, log_event
 from src.dictation.chunk_queue import BoundedChunkQueue
-from src.domain.enums import PauseReason
-from src.domain.errors import DomainError
+from src.domain.enums import PauseReason, SessionState
+from src.domain.errors import DomainError, ModelLoadError
 from src.domain.models import AudioChunk, FormattingState, ProcessedOutput
 from src.domain.ports import (
+    AudioSourcePort,
     SpeechTranscriberPort,
     StudioViewPort,
     TextProcessorPort,
@@ -92,7 +93,7 @@ class ChunkPipeline:
             enqueued_at = self._queue.pop_timestamp(chunk, self._clock())
             self._run_chunk(chunk, enqueued_at)
 
-    def _run_chunk(self, chunk: AudioChunk, enqueued_at: float) -> None:
+    def _run_chunk(self, chunk: AudioChunk, enqueued_at: float) -> bool:
         t0 = self._clock()
         try:
             raw_text = self._ports.asr.transcribe(chunk)
@@ -100,10 +101,15 @@ class ChunkPipeline:
             if raw_text.strip():
                 processed = self._ports.nlp.process(raw_text, chunk.is_pause_isolated)
                 self._insert_processed(processed)
+        except ModelLoadError as exc:
+            self._queue.requeue_front(chunk, enqueued_at)
+            log_event(logging.ERROR, "chunk_error", seq_id=chunk.seq_id, error_code=exc.code)
+            self._callbacks.on_error(exc)
+            return False
         except DomainError as exc:
             log_event(logging.ERROR, "chunk_error", seq_id=chunk.seq_id, error_code=exc.code)
             self._callbacks.on_error(exc)
-            return
+            return False
         latency_ms = max(0, int((self._clock() - enqueued_at) * 1000))
         clear = self._queue.record_completion(latency_ms)
         if clear.cleared:
@@ -122,6 +128,7 @@ class ChunkPipeline:
             latency_ms=latency_ms,
             queue_depth=clear.queue_depth,
         )
+        return True
 
     def drain(self, flushed: AudioChunk | None) -> None:
         """Flush all pending queued chunks and optional final audio chunk into Word."""
@@ -132,7 +139,8 @@ class ChunkPipeline:
                 if (item := self._queue.pop_oldest()) is None:
                     break
                 chunk, enqueued_at = item
-                self._run_chunk(chunk, enqueued_at)
+                if not self._run_chunk(chunk, enqueued_at):
+                    return
             if flushed is not None and self._guard_allows_drain():
                 self._run_chunk(flushed, self._clock())
 
@@ -163,3 +171,44 @@ class ChunkPipeline:
         for cmd in processed.commands:
             self._ports.word.insert_command(cmd, fmt, attach_to_last=has_spans)
         self._ports.view.on_undo_available(self._ports.word.can_undo())
+
+
+def safe_stop_and_flush(audio: AudioSourcePort) -> AudioChunk | None:
+    """Stop microphone capture safely and return any flushed in-flight audio chunk."""
+    try:
+        return audio.stop_and_flush()
+    except DomainError as exc:
+        log_event(logging.WARNING, "audio_flush_error", error_code=exc.code)
+        return None
+
+
+def finalize_pause_audio(
+    audio: AudioSourcePort,
+    pipeline: ChunkPipeline,
+    view: StudioViewPort,
+    reason: PauseReason,
+) -> None:
+    """Flush or discard queued audio on pause depending on Word safety reason."""
+    flushed = safe_stop_and_flush(audio)
+    if reason in UNSAFE_WORD_PAUSE_REASONS:
+        if pipeline.clear():
+            view.on_cpu_lag(False, 0, 0)
+        audio.discard_buffers()
+    else:
+        pipeline.drain(flushed)
+
+
+def stop_and_clear_session(
+    audio: AudioSourcePort,
+    pipeline: ChunkPipeline,
+    word: WordTargetPort,
+    view: StudioViewPort,
+    prev_state: SessionState,
+) -> None:
+    """Flush remaining audio on stop, then clear buffers, lag badge, and undo ref."""
+    flushed = safe_stop_and_flush(audio) if prev_state == SessionState.LISTENING else None
+    pipeline.drain(flushed)
+    audio.discard_buffers()
+    word.clear_undo_ref()
+    if pipeline.clear():
+        view.on_cpu_lag(False, 0, 0)

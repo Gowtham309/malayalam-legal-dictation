@@ -8,19 +8,26 @@ import time
 from collections.abc import Callable
 
 from src.dictation.alerts import (
-    UNSAFE_WORD_PAUSE_REASONS,
     alert_for_error,
     alert_for_pause_reason,
+    config_warning_alert,
     log_event,
     log_state_change,
     resolve_error_pause,
 )
 from src.dictation.config_sync import ConfigFormattingSync
-from src.dictation.pipeline import ChunkPipeline, PipelineCallbacks, PipelinePorts
+from src.dictation.pipeline import (
+    ChunkPipeline,
+    PipelineCallbacks,
+    PipelinePorts,
+    finalize_pause_audio,
+    safe_stop_and_flush,
+    stop_and_clear_session,
+)
 from src.dictation.word_actions import WordActionHandler
 from src.domain.constants import WORD_GUARD_POLL_MS
 from src.domain.enums import AlertLevel, PauseReason, SessionState, VoiceCommand
-from src.domain.errors import DomainError
+from src.domain.errors import DomainError, ModelLoadError
 from src.domain.models import AudioChunk, FormattingState, SafetyAlert
 from src.domain.ports import (
     AudioSourcePort,
@@ -36,55 +43,6 @@ _LISTENING_MIC_SWITCH_ALERT = SafetyAlert(
     code="mic_switch_while_listening",
     message="Pause or stop dictation before switching the input microphone.",
 )
-
-
-def _config_warning_alert(warnings: list[str]) -> SafetyAlert | None:
-    if not warnings:
-        return None
-    log_event(logging.WARNING, "config_recovery_warning", warning_count=len(warnings))
-    return SafetyAlert(
-        level=AlertLevel.WARNING,
-        code="config_recovery_warning",
-        message="; ".join(warnings),
-    )
-
-
-def _safe_stop_and_flush(audio: AudioSourcePort) -> AudioChunk | None:
-    try:
-        return audio.stop_and_flush()
-    except DomainError as exc:
-        log_event(logging.WARNING, "audio_flush_error", error_code=exc.code)
-        return None
-
-
-def _finalize_pause_audio(
-    audio: AudioSourcePort,
-    pipeline: ChunkPipeline,
-    view: StudioViewPort,
-    reason: PauseReason,
-) -> None:
-    flushed = _safe_stop_and_flush(audio)
-    if reason in UNSAFE_WORD_PAUSE_REASONS:
-        if pipeline.clear():
-            view.on_cpu_lag(False, 0, 0)
-        audio.discard_buffers()
-    else:
-        pipeline.drain(flushed)
-
-
-def _stop_and_clear_session(
-    audio: AudioSourcePort,
-    pipeline: ChunkPipeline,
-    word: WordTargetPort,
-    view: StudioViewPort,
-    prev_state: SessionState,
-) -> None:
-    flushed = _safe_stop_and_flush(audio) if prev_state == SessionState.LISTENING else None
-    pipeline.drain(flushed)
-    audio.discard_buffers()
-    word.clear_undo_ref()
-    if pipeline.clear():
-        view.on_cpu_lag(False, 0, 0)
 
 
 class DictationCoordinator:
@@ -107,6 +65,7 @@ class DictationCoordinator:
         self._lock = threading.RLock()
         self._state = SessionState.IDLE
         self._config = ConfigFormattingSync(store, asr, nlp, view)
+        self._last_engine_status = self._config.engine_status
         self._word_actions = WordActionHandler(word, view)
         self._pipeline = ChunkPipeline(
             PipelinePorts(asr=asr, nlp=nlp, word=word, view=view),
@@ -135,9 +94,24 @@ class DictationCoordinator:
     def cpu_lag_active(self) -> bool:
         return self._pipeline.lag_active
 
+    @property
+    def engine_status(self) -> str:
+        """Return verified runtime ASR accelerator status."""
+        return self._config.engine_status
+
     def reload_config(self) -> list[str]:
         """Reload settings, presets, and glossary from store and sync ASR/NLP/audio."""
-        return self._config.reload(self.state, self._audio)
+        warnings = self._config.reload(self.state, self._audio)
+        self._sync_engine_status()
+        return warnings
+
+    def fallback_to_cpu(self) -> None:
+        """Switch BALANCED (large-v3-turbo-ct2) to CPU int8, clear alert, and keep queued audio."""
+        if self.state == SessionState.LISTENING:
+            self.pause()
+        self._config.fallback_to_cpu()
+        self._sync_engine_status(force=True)
+        self._view.on_session_state(self.state, None)
 
     def list_input_devices(self) -> list[str]:
         """Return deduplicated OS input microphone names from AudioSourcePort."""
@@ -175,7 +149,7 @@ class DictationCoordinator:
             self._emit_state_alert(alert_for_error(exc))
             return
         log_state_change(prev_state.value, SessionState.LISTENING.value)
-        self._view.on_session_state(SessionState.LISTENING, _config_warning_alert(warnings))
+        self._view.on_session_state(SessionState.LISTENING, config_warning_alert(warnings))
         self._view.on_undo_available(self._word.can_undo())
 
     def pause(self) -> None:
@@ -193,7 +167,7 @@ class DictationCoordinator:
             if prev_state == SessionState.STOPPED:
                 return
             self._state = SessionState.STOPPED
-        _stop_and_clear_session(self._audio, self._pipeline, self._word, self._view, prev_state)
+        stop_and_clear_session(self._audio, self._pipeline, self._word, self._view, prev_state)
         log_state_change(prev_state.value, SessionState.STOPPED.value)
         self._view.on_session_state(SessionState.STOPPED, None)
         self._view.on_undo_available(False)
@@ -219,11 +193,15 @@ class DictationCoordinator:
 
     def process_next_chunk(self) -> bool:
         """Pop oldest queued chunk and run ASR -> NLP -> Word; return False if empty."""
-        return self._pipeline.process_next()
+        ran = self._pipeline.process_next()
+        if ran:
+            self._sync_engine_status()
+        return ran
 
     def process_queued_chunk(self, chunk: AudioChunk) -> None:
         """Transcribe one RAM chunk, normalize/parse commands, and insert into Word."""
         self._pipeline.process_chunk(chunk)
+        self._sync_engine_status()
 
     def trigger_command(self, cmd: VoiceCommand) -> None:
         """Insert a Studio toolbar punctuation/break/heading command without pausing."""
@@ -247,16 +225,20 @@ class DictationCoordinator:
             preset_id, self._word, self._emit_state_alert, self._handle_action_error
         )
 
-    def _pause_with_reason(self, reason: PauseReason, alert: SafetyAlert) -> None:
+    def _enter_paused_state(self, reason: PauseReason | None = None) -> SessionState | None:
         with self._lock:
             prev_state = self._state
-            should_pause = prev_state == SessionState.LISTENING
-            if should_pause:
-                self._state = SessionState.PAUSED
-        if not should_pause:
-            log_event(logging.DEBUG, "pause_ignored", state=prev_state.value, reason=reason.value)
+            if prev_state != SessionState.LISTENING:
+                reason_val = reason.value if reason is not None else "asr_error"
+                log_event(logging.DEBUG, "pause_ignored", state=prev_state.value, reason=reason_val)
+                return None
+            self._state = SessionState.PAUSED
+            return prev_state
+
+    def _pause_with_reason(self, reason: PauseReason, alert: SafetyAlert) -> None:
+        if (prev_state := self._enter_paused_state(reason)) is None:
             return
-        _finalize_pause_audio(self._audio, self._pipeline, self._view, reason)
+        finalize_pause_audio(self._audio, self._pipeline, self._view, reason)
         log_state_change(prev_state.value, SessionState.PAUSED.value, reason)
         self._view.on_session_state(SessionState.PAUSED, alert)
         self._view.on_undo_available(self._word.can_undo())
@@ -274,7 +256,29 @@ class DictationCoordinator:
     def _on_guard_hit(self, reason: PauseReason) -> None:
         self._pause_or_alert(reason, alert_for_pause_reason(reason))
 
+    def _sync_engine_status(self, *, force: bool = False) -> None:
+        current = self.engine_status
+        if not force and current == self._last_engine_status:
+            return
+        self._last_engine_status = current
+        if callable(on_status := getattr(self._view, "on_engine_status", None)):
+            on_status(current)
+
+    def _pause_for_asr_error(self, alert: SafetyAlert) -> None:
+        if (prev_state := self._enter_paused_state()) is None:
+            self._emit_state_alert(alert)
+            return
+        if (flushed := safe_stop_and_flush(self._audio)) is not None:
+            self._pipeline.enqueue(flushed)
+        log_state_change(prev_state.value, SessionState.PAUSED.value)
+        self._sync_engine_status(force=True)
+        self._view.on_session_state(SessionState.PAUSED, alert)
+        self._view.on_undo_available(self._word.can_undo())
+
     def _handle_action_error(self, exc: DomainError) -> None:
+        if isinstance(exc, ModelLoadError):
+            self._pause_for_asr_error(alert_for_error(exc))
+            return
         self._pause_or_alert(*resolve_error_pause(exc))
 
     def _on_audio_level(self, rms: float) -> None:

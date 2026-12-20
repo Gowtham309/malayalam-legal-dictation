@@ -27,9 +27,10 @@ __all__ = ["LiveMicPanel", "SessionBar", "SessionHeaderWidget"]
 
 
 class SessionHeaderWidget(QFrame):
-    """Top Studio header with static Offline badge, session status, and safety banner."""
+    """Top Studio header with verified runtime badge, session status, and safety banner."""
 
     alert_dismissed = Signal()
+    cpu_fallback_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -45,6 +46,7 @@ class SessionHeaderWidget(QFrame):
         banner_parts = self._build_banner_area(layout)
         self._banner_container, self.safety_banner = banner_parts[0], banner_parts[1]
         self.dismiss_alert_btn, self.alert_guidance_label = banner_parts[2], banner_parts[3]
+        self.cpu_fallback_btn = banner_parts[4]
 
     def _build_top_row(self, layout: QVBoxLayout) -> QLabel:
         top_row = QHBoxLayout()
@@ -78,32 +80,33 @@ class SessionHeaderWidget(QFrame):
 
     def _build_banner_area(
         self, layout: QVBoxLayout
-    ) -> tuple[QWidget, QLabel, QPushButton, QLabel]:
+    ) -> tuple[QWidget, QLabel, QPushButton, QLabel, QPushButton]:
         container = QWidget()
-        container_layout = QVBoxLayout(container)
-        container_layout.setContentsMargins(0, 0, 0, 0)
-        container_layout.setSpacing(4)
-
+        c_layout = QVBoxLayout(container)
+        c_layout.setContentsMargins(0, 0, 0, 0)
+        c_layout.setSpacing(4)
         banner_row = QHBoxLayout()
         banner_row.setSpacing(6)
         safety_banner = QLabel("")
         safety_banner.setObjectName("safety_banner")
         safety_banner.setWordWrap(True)
+        cpu_fallback_btn = make_button("Use CPU Fallback", "cpu_fallback_button", "secondary")
+        cpu_fallback_btn.clicked.connect(self.cpu_fallback_requested.emit)
+        cpu_fallback_btn.hide()
         dismiss_btn = make_button("Dismiss", "dismiss_alert_button", "default")
         dismiss_btn.clicked.connect(self._handle_dismiss_clicked)
         banner_row.addWidget(safety_banner, 1)
+        banner_row.addWidget(cpu_fallback_btn, 0, Qt.AlignmentFlag.AlignTop)
         banner_row.addWidget(dismiss_btn, 0, Qt.AlignmentFlag.AlignTop)
-        container_layout.addLayout(banner_row)
-
+        c_layout.addLayout(banner_row)
         guidance_label = QLabel("")
         guidance_label.setObjectName("muted_note")
         guidance_label.setWordWrap(True)
         guidance_label.hide()
-        container_layout.addWidget(guidance_label)
-
+        c_layout.addWidget(guidance_label)
         container.hide()
         layout.addWidget(container)
-        return container, safety_banner, dismiss_btn, guidance_label
+        return container, safety_banner, dismiss_btn, guidance_label, cpu_fallback_btn
 
     @property
     def state(self) -> SessionState:
@@ -142,6 +145,12 @@ class SessionHeaderWidget(QFrame):
         set_variant(self.cpu_lag_badge, "warning")
         self.cpu_lag_badge.show()
 
+    def set_engine_status(self, status: str) -> None:
+        """Update the runtime accelerator badge (verified GPU active or local CPU)."""
+        text = status.strip() or OFFLINE_BADGE_TEXT
+        self.offline_badge.setText(text)
+        set_variant(self.offline_badge, "listening" if text.startswith("GPU ACTIVE") else "offline")
+
     def on_safety_alert(self, alert: SafetyAlert) -> None:
         """Display a non-blocking SafetyAlert banner with severity styling and guidance."""
         if self._state is SessionState.PAUSED and alert.pause_reason is not None:
@@ -150,9 +159,16 @@ class SessionHeaderWidget(QFrame):
             paused_prefix = _SESSION_DISPLAY[SessionState.PAUSED][0]
             self.session_badge.setText(f"{paused_prefix} · {short_reason}")
         guidance = _PAUSE_REASON_TEXT[alert.pause_reason][1] if alert.pause_reason else ""
-        self.show_banner(alert.message, alert.level.value, guidance)
+        self.show_banner(
+            alert.message,
+            alert.level.value,
+            guidance,
+            show_cpu_fallback=(alert.code == "gpu_inference_failed"),
+        )
 
-    def show_banner(self, message: str, level: str, guidance: str = "") -> None:
+    def show_banner(
+        self, message: str, level: str, guidance: str = "", *, show_cpu_fallback: bool = False
+    ) -> None:
         """Display a non-blocking alert banner with the requested severity style."""
         self.safety_banner.setText(message)
         set_variant(self.safety_banner, level)
@@ -162,10 +178,12 @@ class SessionHeaderWidget(QFrame):
         else:
             self.alert_guidance_label.clear()
             self.alert_guidance_label.hide()
+        self.cpu_fallback_btn.setVisible(show_cpu_fallback)
         self.safety_banner.show()
         self._banner_container.show()
 
     def _hide_banner(self) -> None:
+        self.cpu_fallback_btn.hide()
         self.alert_guidance_label.hide()
         self.safety_banner.hide()
         self._banner_container.hide()
@@ -191,6 +209,7 @@ class SessionBar(QWidget):
     input_device_changed = Signal(object)
     refresh_devices_requested = Signal()
     alert_dismissed = Signal()
+    cpu_fallback_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -211,6 +230,7 @@ class SessionBar(QWidget):
         self.mic_panel.input_device_changed.connect(self.input_device_changed.emit)
         self.mic_panel.refresh_devices_clicked.connect(self.refresh_devices_requested.emit)
         self.header.alert_dismissed.connect(self.alert_dismissed.emit)
+        self.header.cpu_fallback_requested.connect(self.cpu_fallback_requested.emit)
 
         self.offline_badge = self.header.offline_badge
         self.word_badge = self.header.word_badge
@@ -219,6 +239,7 @@ class SessionBar(QWidget):
         self.safety_banner = self.header.safety_banner
         self.alert_guidance_label = self.header.alert_guidance_label
         self.dismiss_alert_btn = self.header.dismiss_alert_btn
+        self.cpu_fallback_btn = self.header.cpu_fallback_btn
         self.start_btn = self.mic_panel.start_btn
         self.pause_btn = self.mic_panel.pause_btn
         self.stop_btn = self.mic_panel.stop_btn
@@ -260,6 +281,10 @@ class SessionBar(QWidget):
     def on_cpu_lag(self, active: bool, queue_depth: int, latency_ms: int) -> None:
         """Show or hide the non-blocking CPU lag warning badge."""
         self.header.set_cpu_lag(active, queue_depth, latency_ms)
+
+    def on_engine_status(self, status: str) -> None:
+        """Update the verified runtime accelerator badge."""
+        self.header.set_engine_status(status)
 
     def on_safety_alert(self, alert: SafetyAlert) -> None:
         """Show a non-blocking SafetyAlert banner without stealing focus."""

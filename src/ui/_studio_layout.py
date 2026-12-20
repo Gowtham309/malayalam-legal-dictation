@@ -192,6 +192,17 @@ def apply_input_device_selection(
     return True
 
 
+def trigger_cpu_fallback(controller: DictationControllerPort, header: SessionHeaderWidget) -> None:
+    """Invoke controller.fallback_to_cpu() when present and surface any domain error."""
+    fallback_fn = getattr(controller, "fallback_to_cpu", None)
+    if not callable(fallback_fn):
+        return
+    try:
+        fallback_fn()
+    except DomainError as exc:
+        header.show_banner(exc.user_message, AlertLevel.ERROR.value)
+
+
 def reload_controller_config(
     controller: DictationControllerPort, header: SessionHeaderWidget
 ) -> None:

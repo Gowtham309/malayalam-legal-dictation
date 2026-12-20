@@ -15,7 +15,7 @@ from src.app import workers
 from src.asr import OfflineWhisperEngine
 from src.audio import SileroOnnxVadRunner, SoundDeviceAudioSource, VadSegmenter
 from src.dictation import DictationCoordinator
-from src.domain import enums, errors, models, ports
+from src.domain import errors, models, ports
 from src.nlp import TextGlossaryProcessor
 from src.store import JsonConfigGlossaryStore
 from src.ui.dialogs.backup_dialog import BackupDialog
@@ -106,15 +106,6 @@ def _build_view(
         return view
     win = StudioMainWindow(controller, store, on_open_backup=backup_opener)
     return cast(ports.StudioViewPort, win)
-
-
-def _sync_initial_view(view: ports.StudioViewPort, p: _ad._ResolvedPorts, can_undo: bool) -> None:
-    if p.startup_alert is None:
-        view.on_session_state(enums.SessionState.IDLE, None)
-    view.on_formatting_changed(p.formatting, p.warnings[0] if p.warnings else None)
-    if p.startup_alert is not None:
-        view.on_session_state(enums.SessionState.IDLE, p.startup_alert)
-    view.on_undo_available(can_undo)
 
 
 def _build_ports(env: models.AppEnvSettings, cfg: AppFactories) -> _ad._ResolvedPorts:
@@ -265,7 +256,7 @@ def _assemble_container(
         view = _build_view(cfg, coordinator, p.store, opener)
         view_ref.append(view)
         _attach_and_reload(view_proxy, view, relay, coordinator, asr_worker)
-        _sync_initial_view(view, p, word_proxy.can_undo())
+        _ad.sync_initial_view(view, p, word_proxy.can_undo())
         timer.start()
     except BaseException:
         _ad.cleanup_startup(relay, word_worker, asr_worker, timer, view)

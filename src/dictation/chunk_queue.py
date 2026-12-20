@@ -83,6 +83,11 @@ class BoundedChunkQueue:
         with self._lock:
             return self._items.popleft() if self._items else None
 
+    def requeue_front(self, chunk: AudioChunk, enqueued_at: float) -> None:
+        """Restore an uncompleted chunk to the front of the RAM queue."""
+        with self._lock:
+            self._items.appendleft((chunk, enqueued_at))
+
     def snapshot_chunks(self) -> list[AudioChunk]:
         with self._lock:
             return [chunk for chunk, _ in self._items]

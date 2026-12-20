@@ -26,6 +26,7 @@ from src.ui._studio_layout import (
     reload_controller_config,
     restore_saved_mic_selection,
     setup_studio_chrome,
+    trigger_cpu_fallback,
 )
 from src.ui.dialogs.glossary_dialog import GlossaryDialog
 from src.ui.dialogs.presets_dialog import PresetsDialog
@@ -43,6 +44,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
     _cpu_lag_sig = Signal(bool, int, int)
     _undo_available_sig = Signal(bool)
     _formatting_changed_sig = Signal(object, object)
+    _engine_status_sig = Signal(str)
     whitelisted_hwnds_changed = Signal(list)
     alert_dismissed = Signal()
 
@@ -87,11 +89,15 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             self._on_refresh_devices_clicked,
         )
         self._header.alert_dismissed.connect(self._on_alert_dismissed)
+        self._header.cpu_fallback_requested.connect(
+            lambda: trigger_cpu_fallback(self._controller, self._header)
+        )
         self._session_state_sig.connect(self._apply_session_state)
         self._mic_level_sig.connect(self._mic_panel.set_mic_level)
         self._cpu_lag_sig.connect(self._header.set_cpu_lag)
         self._undo_available_sig.connect(self._toolbar_panel.set_undo_available)
         self._formatting_changed_sig.connect(self._apply_formatting_changed)
+        self._engine_status_sig.connect(self._header.set_engine_status)
 
     def _refresh_from_store(
         self, *, apply_formatting: bool = False, presets_override: list[LayoutPreset] | None = None
@@ -216,6 +222,10 @@ class StudioMainWindow(QtWidgets.QMainWindow):
     def on_formatting_changed(self, fmt: FormattingState, warning: str | None = None) -> None:
         """StudioViewPort callback: sync formatting controls and show optional warning."""
         self._formatting_changed_sig.emit(fmt, warning)
+
+    def on_engine_status(self, status: str) -> None:
+        """Update the verified runtime accelerator badge cleanly on the UI thread."""
+        self._engine_status_sig.emit(status)
 
     def _apply_session_state(self, state: SessionState, alert: SafetyAlert | None) -> None:
         if alert is not None:
