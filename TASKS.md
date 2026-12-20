@@ -171,3 +171,12 @@ Frozen: pyproject.toml, uv.lock, .env.example, .secrets.baseline, .gitattributes
   - [x] `LiveMicPanel` / `SessionBar` / `StudioMainWindow` render an `"Input Microphone"` `QComboBox` (`Qt.FocusPolicy.NoFocus`; `"System Default"`, detected OS microphones, or `"{name} (Unavailable)"` when a saved mic is disconnected) and a `"Refresh"` button, both disabled while `SessionState.LISTENING`, with dropdown popups whitelisted via `_PopupHwndFilter` and `src/ui/studio_window.py` staying `<= 300` lines.
   - [x] Unit, UI, and E2E tests (`tests/e2e/test_cr1_mic_selection.py`) pass and full `scripts/check.sh` passes (`>= 80%` coverage, zero `import-linter` violations).
 - Result: ✅ 5/5 goals · 344/344 tests (93.32% cov) · 0 critical, 0 major · Cost: not tracked on Antigravity
+
+## Fixes after handover
+
+### FIX-1 · Filter confusing Windows PortAudio mic clutter and refresh device list dynamically
+- Owner: debugger
+- Files: src/audio/_devices.py, src/audio/_backend.py, src/audio/capture.py, tests/audio/test_sounddevice_capture.py
+- Status: Done
+- Summary: Filtered Windows PortAudio clutter (`MME`/`WDM-KS`/virtual mappers/`Stereo Mix`/`* ()`), deduplicated real mics preserving 16 kHz-capable DirectSound endpoints, handled 31-char MME truncation, and added locked idle PortAudio re-init on `list_input_devices()` so newly connected headsets/earpods appear on refresh without restart.
+- Result: ✅ 361/361 tests (93.53% cov) · 0 critical, 0 major · Cost: not tracked on Antigravity
