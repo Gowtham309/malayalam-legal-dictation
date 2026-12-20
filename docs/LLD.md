@@ -32,7 +32,7 @@ malayalam-legal-dictation/
 │   └── starter_glossary.json      # Built-in bilingual legal terms & directional aliases
 ├── src/
 │   ├── domain/                    # §1 Shared models, enums, errors, ports, constants (FROZEN)
-│   ├── ui/                        # §2 M1 StudioUI: studio_window.py, _studio_hwnds.py, theme.py, win32_style.py, widgets/, dialogs/
+│   ├── ui/                        # §2 M1 StudioUI: studio_window.py, _studio_hwnds.py, _studio_layout.py, theme.py, win32_style.py, widgets/, dialogs/
 │   ├── dictation/                 # §3 M2 DictationCoordinator: coordinator.py, pipeline.py, chunk_queue.py, config_sync.py, word_actions.py, alerts.py
 │   ├── audio/                     # §4 M3 AudioCaptureVAD: capture.py, vad_segmenter.py, _backend.py
 │   ├── asr/                       # §5 M4 OfflineWhisperEngine: whisper_engine.py, profile_catalog.py
@@ -221,7 +221,7 @@ class DictationControllerPort(Protocol):
 
 ## §2 M1 · Studio UI & Non-Pausing Toolbar
 - **Responsibility:** Render the non-activating compact Windows Studio shell, toolbar equivalents for all starter commands, font/preset/glossary/backup dialogs, and safety banners.
-- **Path(s):** `src/ui/` (`studio_window.py`, `_studio_hwnds.py`, `theme.py`, `win32_style.py`, `widgets/{session_bar,_session_parts,toolbar_panel,formatting_bar}.py`, `dialogs/{_common,_preset_form,presets_dialog,glossary_dialog,backup_dialog}.py`)
+- **Path(s):** `src/ui/` (`studio_window.py`, `_studio_hwnds.py`, `_studio_layout.py`, `theme.py`, `win32_style.py`, `widgets/{session_bar,_session_parts,toolbar_panel,formatting_bar}.py`, `dialogs/{_common,_preset_form,presets_dialog,glossary_dialog,backup_dialog}.py`)
 - **Depends on:** `§1` (`models`, `enums`, `errors`, `ports`).
 
 ### §2.1 Interfaces / signatures
@@ -229,10 +229,11 @@ class DictationControllerPort(Protocol):
 # src/ui/win32_style.py
 def apply_noactivate_toolbar(hwnd: int, always_on_top: bool = True) -> None: ... # WS_EX_NOACTIVATE (0x08000000)
 
-# src/ui/studio_window.py, _studio_hwnds.py, widgets/{_session_parts,session_bar}.py, dialogs/backup_dialog.py
-class LiveMicPanel(QFrame):  # _session_parts.py & SessionBar: input_device_combo + refresh_devices_btn; set_input_devices(devices, selected_name)
-    # emits input_device_changed(object) [str | None] and refresh_devices_clicked; disables both while LISTENING
-class StudioMainWindow(QMainWindow):  # implements StudioViewPort; emits whitelisted_hwnds_changed; keep file <=300 lines
+# src/ui/studio_window.py, _studio_hwnds.py, _studio_layout.py, widgets/{_session_parts,session_bar}.py, dialogs/backup_dialog.py
+class LiveMicPanel(QFrame):  # _session_parts.py & SessionBar: input_device_combo + refresh_devices_btn + engine_profile_combo
+    # set_input_devices(devices, selected_name), set_selected_input_device(name), set_engine_profile(profile);
+    # emits input_device_changed(object) [str | None], refresh_devices_clicked, engine_profile_changed(object); disables selectors while LISTENING
+class StudioMainWindow(QMainWindow):  # implements StudioViewPort; delegates layout/device/profile helpers to _studio_layout.py
     def __init__(self, controller: DictationControllerPort, store: ConfigStorePort, parent: QWidget | None = None, *, on_open_backup: Callable[[QWidget], None] | None = None) -> None: ...
     def get_whitelisted_hwnds(self) -> list[int]: ...  # _collect_whitelisted_hwnds + _PopupHwndFilter; shared theme.unique_fonts()
 class BackupDialog(QDialog):  # backup_dialog.py: emits backup_imported(presets, glossary); Update All / Skip / Review Individually
@@ -242,13 +243,14 @@ class BackupDialog(QDialog):  # backup_dialog.py: emits backup_imported(presets,
 |---|---|---|---|
 | Mic `Start` / `Pause` / `Stop` | Lifecycle click | `controller.start_or_resume/pause/stop()` | Shows banner on `WordFocusError` / `MicUnavailableError` |
 | `Input Microphone` + `Refresh` | Select mic or refresh OS list | `controller.list_input_devices()` / `select_input_device(name)` | `"System Default"` (`None`), OS mics, or `"{name} (Unavailable)"`; locked while `LISTENING`; popup whitelisted |
+| `Speech Engine` selector | Persist profile & reload ASR | `persist_engine_profile()` -> `store.save_settings()` + `controller.reload_config()` | `Fast · Live CPU (~1.3s)` (`small`) / `Balanced · Accurate (~5.5s)` (`large-v3-turbo-ct2`); locked while `LISTENING`; popup whitelisted |
 | Punctuation & Heading buttons | `Comma`, `.`, `?`, `:`, `;`, `(`, `)`, `NL`, `NP`, `Heading`/`Body` | `controller.trigger_command(cmd)` | `WS_EX_NOACTIVATE` + `studio_hwnd` keeps dictation `LISTENING` |
 | `Undo last phrase` | Single-phrase delete | `controller.undo_last_phrase()` | Disabled when `can_undo=False`; alerts on `UndoConflictError` |
 | Font / Style / Preset pickers | `QFontDatabase(Malayalam)`, EN font, size, B/I/U/align | `controller.update_formatting(fmt)` / `apply_preset(id)` | Unicode filtering via `theme.unique_fonts()`; zero online controls |
 | Backup Export / Import | `BackupDialog` via `on_open_backup` hook | `store.export_backup` / `preview_import` / `apply_import` | `Update All Existing`, `Skip Conflicts`, `Review Individually`; inline `BackupError` banner |
 ### §2.5 Errors and edge cases
-- `QComboBox` popups steal temporary activation without `WS_EX_NOACTIVATE`; `_PopupHwndFilter` (`weakref` + `QTimer.singleShot(0)`) coalesces visible top-level HWNDs via `get_whitelisted_hwnds()` so dropdowns (including `input_device_combo`) never pause dictation.
-- `input_device_combo` uses `Qt.FocusPolicy.NoFocus` matching `engine_profile_combo`. Note: `studio_window.py` is near the 300-line cap (`290` lines), so keep UI helper functions in `_studio_hwnds.py` / `_session_parts.py`.
+- `QComboBox` popups steal temporary activation without `WS_EX_NOACTIVATE`; `_PopupHwndFilter` (`weakref` + `QTimer.singleShot(0)`) coalesces visible top-level HWNDs via `get_whitelisted_hwnds()` so dropdowns (including `input_device_combo` and `engine_profile_combo`) never pause dictation.
+- `input_device_combo` and `engine_profile_combo` both use `Qt.FocusPolicy.NoFocus`. `studio_window.py` (`233` lines) delegates panel/chrome/device/profile helpers (`build_studio_panels`, `setup_studio_chrome`, `sync_and_track_devices`, `apply_input_device_selection`, `persist_engine_profile`, `refresh_store_and_devices`) to `_studio_layout.py`; `_apply_session_state` preserves `_last_mic_warning` across `IDLE` refreshes and `_alert_seq` guards `_on_input_device_changed`.
 - Always displays static `"Offline · Local CPU"` badge; zero network controls.
 
 ---
@@ -326,7 +328,7 @@ class OfflineWhisperEngine:  # implements SpeechTranscriberPort (variation point
 ```
 ### §5.5 Errors and edge cases
 - **Strictly offline (`US-03`):** Validates local files (`find_missing_model_files`) and always passes `local_files_only=True` to `WhisperModel`; missing/corrupt local weights raise `ModelLoadError` (never fetches from Hugging Face at runtime).
-- **Biasing & stability:** Passes `language="ml"`, `vad_filter=False`, `condition_on_previous_text=False`, `prefix=None`, legal ML+EN `initial_prompt`, and top `60` glossary terms in `hotwords`.
+- **Biasing & deterministic decoding:** `_fit_hotwords_to_budget()` trims trailing `hotwords` (`_MAX_PROMPT_HOTWORDS_TOKENS = 180`) so prompt + hotwords fit Whisper's 448-token decoder budget (falling back in `_decode_segments()` to `initial_prompt=None, hotwords=None` on `448`/`position encodings` `RuntimeError`). `_run_transcribe()` passes `language="ml"`, `beam_size=spec.beam_size`, `temperature=0.0`, `vad_filter=False`, `condition_on_previous_text=False`, `prefix=None`, `without_timestamps=True`, `suppress_blank=True`, `no_speech_threshold=0.6`, `log_prob_threshold=-1.0`, `compression_ratio_threshold=2.2`, `repetition_penalty=1.15`, `no_repeat_ngram_size=3`, and `max_new_tokens=96` (`_MAX_NEW_TOKENS`), then filters segments via `_is_valid_segment()` (`no_speech_prob < 0.7`, `compression_ratio <= 2.4`, `avg_logprob >= -1.2`) and `_sanitize_transcript_text()` (NFC + Malayalam/ASCII/legal symbol filter).
 - **Pinned profiles:** `PROFILE_CATALOG` pins `BALANCED` (`large-v3-turbo-ct2`, `int8`, `beam_size=1`) and `FAST_LOW_RAM` (`small`, `int8`, `beam_size=2`) with `LEGAL_INITIAL_PROMPT` (`v1.0.0`); deterministic eval in `tests/asr/` and integrated eval/soak in `tests/e2e/test_m2_readiness.py`.
 
 ---
@@ -458,7 +460,7 @@ def merge_backup_items(preview: ImportPreview, decisions: dict[str, ConflictChoi
 class WordComWorker(QObject): ...  # _word_worker.py: _StaComThread runs CoInitialize/CoUninitialize; StaWordProxy marshals WordTargetPort
 class AsrWorker(QObject): ...      # workers.py: queued ASR/NLP drain; paired with AudioWorker & SessionTimerController (150ms QTimer)
 class _CachedAsrAdapter: ...       # _adapters.py: caches (profile, cpu_threads) load + _UnavailableAudioSource (no-op select_input_device) / _ViewProxy / _WhitelistRelay
-# AudioWorker (workers.py) forwards AudioSourcePort.select_input_device(device_name) to inner source
+# AudioWorker (workers.py) forwards list_input_devices() and select_input_device(device_name) to inner source; _BootstrapController (main.py) implements both for shell smoke tests
 def _make_default_backup_opener(p: _ResolvedPorts, coordinator: DictationCoordinator, view_ref: list[StudioViewPort]) -> Callable[[QWidget], None]: ...
 def _apply_backup_import(p: _ResolvedPorts, coordinator: DictationCoordinator, target_view: object, presets: list[LayoutPreset], glossary: list[GlossaryEntry]) -> None: ...
 def build_container(env: AppEnvSettings | None = None, *, backup_opener: Callable[[QWidget], None] | None = None, factories: AppFactories | None = None) -> AppContainer: ...
@@ -497,4 +499,5 @@ def main() -> int: ...             # src/app/main.py: sets PYTHONUTF8=1, PassThr
 | M2 | §2, §8 | Added `src/store/backup.py` (`export_backup_file`, `read_and_validate_backup`, `build_import_preview`, `merge_backup_items`, `DefaultIdSets`, scoped `cleanup_temp_files`) and `src/ui/dialogs/backup_dialog.py` (`BackupDialog`) | Deliver second-PC portable preset/glossary transfer with atomic USB error cleanup, strict `BackupPayload` checks, and `Update All`/`Skip`/`Review` conflict handling | T-09 |
 | M2 | §0.2, §9 | Wired default `BackupDialog` + `_apply_backup_import` in `src/app/container.py` (`_make_default_backup_opener`); added `packaging/malayalam_legal_dictation.spec` and `scripts/build_exe.py` (keeping `models/` external without an empty dist placeholder) | Refresh ASR `update_bias`, NLP `set_glossary`, and UI presets immediately after import, and ship Windows `--onedir --noconsole` builds cleanly | T-10 |
 | Handover | §0.2, §2–§7, §9 | Added `.github/workflows/ci.yml`; hardened `whisper_engine.py` (`_decode_segments`, `OSError` -> `ModelLoadError`), `vad_segmenter.py` (`_seed_pre_roll`, `flush()` RNN reset), `capture.py` teardown, `legal_normalizer.py` citations/chains, `com_bridge.py` (`_check_snapshot_guard`, `_is_last_ref_intact`, `_build_insertion_ref`), `focus_guard.py` (`_configure_user32`), `com_client.py` modal propagation, `config_sync.py`/`coordinator.py` callbacks, `_word_worker.py` cleanup, and `_studio_hwnds.py` `shiboken6.isValid` | Resolve M1/M2 minor review findings, eliminate `WordComBridge` class-length/ctypes gaps, and automate Windows CI verification (`scripts/build_exe.py --dry-run` + `scripts/check.sh`) | Handover |
-| M3 (CR-1) | §1–§4, §8, §9 | Added `AppSettings.input_device_name` (`None` = `"System Default"`), `AudioSourcePort.select_input_device`, `DictationControllerPort.{list_input_devices, select_input_device}`, name-based PortAudio resolution in `src/audio/`, and `Input Microphone` selector + `Refresh` in `LiveMicPanel` | Enable `US-06` per-PC microphone selection, local persistence (excluded from `BackupPayload`), `LISTENING` lock, and explicit `MicUnavailableError` alerts | T-11 |
+| Post-handover | §2, §5 | Enforced deterministic Whisper decoding (`_fit_hotwords_to_budget`, `_run_transcribe` `temperature=0.0`/`without_timestamps=True`/`repetition_penalty=1.15`/`no_repeat_ngram_size=3`/`max_new_tokens=96`, `_is_valid_segment`, `_sanitize_transcript_text`) and added `Speech Engine` profile selector (`LiveMicPanel.engine_profile_combo`, `persist_engine_profile`) | Prevent Whisper hallucinations/repetitions/448-token overflows and let users switch between `Fast · Live CPU (~1.3s)` and `Balanced · Accurate (~5.5s)` directly in Studio | post-handover |
+| M3 (CR-1) | §0.2, §1–§4, §8, §9 | Added `AppSettings.input_device_name` (`None` = `"System Default"`), `AudioSourcePort.select_input_device`, `DictationControllerPort.{list_input_devices, select_input_device}`, name-based PortAudio resolution in `src/audio/`, `src/ui/_studio_layout.py` helper split, `AudioWorker` forwarding, and `Input Microphone` selector + `Refresh` in `LiveMicPanel` | Enable `US-06` per-PC microphone selection, local persistence (excluded from `BackupPayload`), `LISTENING` lock, explicit `MicUnavailableError` alerts, and keep `studio_window.py` under 300 lines | T-11 |

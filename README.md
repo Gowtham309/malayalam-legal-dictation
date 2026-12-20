@@ -20,13 +20,13 @@ graph TD
 ```
 
 - **`src/domain/`**: Core data models, enums, errors, and protocols (`src/domain/ports.py`) for audio, ASR, NLP, Word COM bridge, and store.
-- **`src/ui/`**: PySide6 Studio shell, non-pausing command toolbar (`WS_EX_NOACTIVATE`), formatting bar, and backup/preset/glossary management dialogs.
-- **`src/dictation/`**: Session state machine, bounded RAM chunk queue, CPU-lag monitor, and thread worker coordinator (`build_container` in `src/app/container.py`).
-- **`src/audio/`**: Live 16 kHz mono PCM capture, noise gating, silence pre-roll, and unplug detection (`SoundDeviceAudioSource`, `VadSegmenter`).
-- **`src/asr/`**: Strictly offline `faster-whisper` (`ctranslate2` int8) speech recognition with pinned profiles and dynamic glossary hotwording.
+- **`src/ui/`**: PySide6 Studio shell, non-pausing command toolbar (`WS_EX_NOACTIVATE`), `LiveMicPanel` (`Input Microphone` + `Refresh` and `Speech Engine` selectors, locked while `LISTENING`), formatting bar, and backup/preset/glossary management dialogs.
+- **`src/dictation/`**: Session state machine, bounded RAM chunk queue, CPU-lag monitor, per-PC mic/profile sync (`ConfigFormattingSync`), and thread worker coordinator (`build_container` in `src/app/container.py`).
+- **`src/audio/`**: Live 16 kHz mono PCM capture, per-device selection (`list_input_devices()`, name-based `resolve_input_device()` without silent fallback), noise gating, silence pre-roll, and unplug detection (`SoundDeviceAudioSource`, `VadSegmenter`).
+- **`src/asr/`**: Strictly offline `faster-whisper` (`ctranslate2` int8) speech recognition with switchable CPU profiles (`BALANCED` / `FAST_LOW_RAM`) and dynamic glossary hotwording.
 - **`src/nlp/`**: Unicode NFC normalization, legal number/date formatting, script separation, pause-isolated command matching, and stem-safe longest-match glossary substitution.
 - **`src/word/`**: COM automation bridge (`WordComBridge`) and robust window/focus/selection safety guard (`Win32FocusGuard`).
-- **`src/store/`**: Atomic JSON persistence (`JsonConfigGlossaryStore`) with temp-file writing, `fsync`, schema versioning, crash recovery, and second-PC JSON Backup/Restore.
+- **`src/store/`**: Atomic JSON persistence (`JsonConfigGlossaryStore`, schema v2) with temp-file writing, `fsync`, schema migration/crash recovery, PC-local `input_device_name` storage, and second-PC JSON Backup/Restore (presets & glossary only).
 - **`src/app/`**: Composition root (`src/app/container.py`), QThreads, and application entrypoint (`src/app/main.py`).
 
 *See [`docs/LLD.md`](docs/LLD.md), [`docs/HLD.md`](docs/HLD.md), [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), and [`docs/WALKTHROUGH.md`](docs/WALKTHROUGH.md) for full design and architecture notes.*
@@ -52,10 +52,12 @@ graph TD
 ## Features
 
 - **100% Offline Privacy Guarantee**: Runs entirely locally on CPU (`Offline · Local CPU`) with zero outbound network calls, zero cloud telemetry, and zero dictated text, transcripts, client names, or audio recordings ever written to disk or logged.
+- **Selectable Input Microphone (`USB` / `Headset` / `System Default`)**: Lists available Windows input microphones with a `Refresh` button, persists your chosen device locally per PC across restarts (excluded from second-PC portable backups), locks device switching while `Listening`, and raises a clear alert without silent fallback if a saved microphone is missing or unplugged.
+- **Switchable Offline Speech Engine**: Switch between `Fast · Live CPU (~1.3s)` (`small`) and `Balanced · Accurate (~5.5s)` (`large-v3-turbo-ct2`) local CPU profiles while idle or paused, persisted locally across restarts.
 - **Mixed Malayalam & English Legal Typing**: Automatically types mixed Unicode Malayalam (Unicode `U+0D00–U+0D7F`) and English legal terminology into an active Microsoft Word document.
 - **Pause-Isolated Commands & Formatting**: 11 pause-delimited punctuation and structure commands (comma, full stop, question mark, colon, semicolon, open bracket, close bracket, new line, new paragraph, numbered heading, body text) plus button-only undo.
 - **Legal Presets & Bilingual Glossary**: Built-in layout margins, fonts, line spacing, and editable Malayalam-English glossary with atomic JSON persistence.
-- **Second-PC Backup & Wiped-Device Behavior**: Manual Export/Import via **Backup / Restore...** ("legal-studio-backup.json" contains presets & custom glossary ONLY — zero dictated text/audio; supports `Update All Existing`, `Skip Conflicts`, and `Review Individually`). If wiped or reinstalled without backup, resets cleanly to built-in defaults with zero leaked data.
+- **Second-PC Backup & Wiped-Device Behavior**: Manual Export/Import via **Backup / Restore...** ("legal-studio-backup.json" contains presets & custom glossary ONLY — excludes PC-specific microphone selection and contains zero dictated text/audio; supports `Update All Existing`, `Skip Conflicts`, and `Review Individually`). If wiped or reinstalled without backup, resets cleanly to built-in defaults with zero leaked data.
 - **Focus Safety Guard**: Automatically halts dictation when user switches windows, focuses secondary Word documents, or interacts with modal dialogs or read-only states.
 
 ---

@@ -7,17 +7,17 @@ conco# STATE — malayalam-legal-dictation
 | Problem | Convert Malayalam legal audio/dictation into accurate Malayalam text directly in MS Word with font, size, and formatting options. |
 | Repo | Gowtham309/malayalam-legal-dictation (public) |
 | Local folder | D:/MALAYALAM LEGAL DICTATION STUDIO/malayalam-legal-dictation (worktrees in D:/MALAYALAM LEGAL DICTATION STUDIO/malayalam-legal-dictation-wt/; start sessions in D:/MALAYALAM LEGAL DICTATION STUDIO) |
-| Status | Active |
-| Stage | 7 Build |
+| Status | Complete |
+| Stage | 8 Handover |
 | Design | separate system design (external services signal counted) |
 | Plugin | dev-team-setup 1.2.0 |
 | Runners | off |
 | Owner mode | developer |
 | Size | Small (CR-1 M3 change alone · 0 signals · 1 story `US-06`) · medium overall |
-| Milestone | M3 · Microphone Device Selection (CR-1) |
-| Next step | T-11 · Input microphone selector, local persistence, device switching & error handling |
+| Milestone | Complete (M1, M2 & M3 · 11/11 tasks + M3 Handover shipped) |
+| Next step | Complete |
 | Started | 2026-11-29 17:43 +05:30 · Budget 0 |
-| Last updated | 2026-12-02 15:36 +05:30 |
+| Last updated | 2026-12-20 08:25 +05:30 |
 
 ## Config
 - Owner: Gowtham
