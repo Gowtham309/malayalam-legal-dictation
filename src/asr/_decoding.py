@@ -17,7 +17,7 @@ from src.domain.models import AudioChunk
 
 LOGGER = logging.getLogger("src.asr.whisper_engine")
 _MAX_PROMPT_HOTWORDS_TOKENS = 180
-_MAX_NEW_TOKENS = 384
+_MAX_NEW_TOKENS = 256
 _REPETITION_PENALTY = 1.0
 _NO_REPEAT_NGRAM_SIZE = 12
 _MAX_NO_SPEECH_PROB = 0.7
@@ -144,7 +144,7 @@ def decode_segments(
     try:
         try:
             parts = _run_transcribe(model, pcm, spec.beam_size, spec.initial_prompt, fitted)
-        except RuntimeError as exc:
+        except (RuntimeError, ValueError) as exc:
             if "448" not in str(exc) and "position encodings" not in str(exc):
                 raise
             LOGGER.warning("asr_prompt_budget_fallback seq_id=%d", chunk.seq_id)
